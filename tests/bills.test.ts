@@ -168,6 +168,20 @@ describe('aviso de conta paga', () => {
   });
 });
 
+describe('aviso de meta', () => {
+  it('quadradinho marcado em meta do casal avisa o outro', async () => {
+    const { a, b } = await createCouple(ctx);
+    await a.post('/api/push/subscribe', SUB('ana'));
+    await b.post('/api/push/subscribe', SUB('bia'));
+    const id = (await a.post('/api/goals', { name: 'Viagem', targetCents: 100000, squares: 10 })).json().id;
+    await a.post(`/api/goals/${id}/marks`, { index: 0 });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(pushes()).toHaveLength(1);
+    expect(pushes()[0].endpoint).toContain('bia');
+    expect(pushes()[0].msg.body).toContain('10%');
+  });
+});
+
 describe('avisos de vencimento e lembretes', () => {
   it('avisa X dias antes, no dia e atrasada; cada aviso uma vez só; conta paga não avisa', async () => {
     const { a, b } = await createCouple(ctx);

@@ -9,6 +9,8 @@ import { badRequest, conflict, forbidden, notFound } from '../errors';
 import { logActivity } from '../lib/activity';
 import { assertOwner, assertVisible, onlyFor, patchOf } from '../lib/items';
 import { squareValues } from '../lib/finance';
+import { notifyPartner } from '../lib/push';
+import { brl } from '../lib/money';
 import { MONTH_RE } from '../lib/time';
 
 type Goal = typeof goals.$inferSelect;
@@ -162,6 +164,16 @@ export async function goalRoutes(app: FastifyInstance) {
       const value = squareValues(g.targetCents, g.squares, g.mode)[index];
       await logActivity(db, user.coupleId, actorOf(req), 'goal.marked', 'goal', g.id, { name: g.name, amountCents: value }, onlyFor(g));
       changed(user, g.id);
+      // Meta do casal: a outra pessoa recebe aviso no celular.
+      if (g.shared) {
+        const [sum] = await goalSummaries(db, [g]);
+        notifyPartner(db, app.deps.pusher, user, 'goal.marked', `${g.id}:${index}:${Date.now()}`, {
+          title: `${g.emoji} ${g.name}: +${brl(value)}`,
+          body: `${req.apiKeyId ? 'Assistente' : user.displayName} guardou ${brl(value)}. Total: ${brl(sum.savedCents)} de ${brl(g.targetCents)} (${sum.percent}%).`,
+          url: `/metas/${g.id}`,
+          tag: `meta-${g.id}`,
+        }, (e) => app.log.error(e, 'falha no aviso da meta'));
+      }
     }
     return { ok: true };
   });
