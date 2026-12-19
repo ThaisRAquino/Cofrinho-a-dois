@@ -1,0 +1,44 @@
+import { join } from 'node:path';
+import { loadEnv } from './env';
+import { createDb } from './db/client';
+import { runMigrations } from './db/migrate';
+import { buildApp } from './app';
+import { brevoMailer, memoryMailer } from './lib/email';
+import { mainStorage, backupStorage } from './storages';
+import { startBackupScheduler } from './backup/scheduler';
+
+const env = loadEnv();
+const { db, client } = createDb(env.DATABASE_URL);
+await runMigrations(db);
+
+const mailer =
+  env.BREVO_API_KEY && env.EMAIL_FROM ? brevoMailer(env.BREVO_API_KEY, env.EMAIL_FROM, env.EMAIL_FROM_NAME) : memoryMailer(true);
+if (env.NODE_ENV === 'production' && !env.BREVO_API_KEY) {
+  console.warn('[aviso] BREVO_API_KEY não configurada: e-mails só aparecem no log.');
+}
+
+const storage = mainStorage(env);
+const app = await buildApp({
+  env,
+  db,
+  storage,
+  mailer,
+  webDist: join(process.cwd(), 'dist', 'web'),
+  logger: true,
+});
+
+const backups = backupStorage(env);
+const stopBackups = backups
+  ? startBackupScheduler({ env, db, storage, backups, mailer, log: app.log })
+  : (app.log.warn('Backup desligado: configure BACKUP_* em produção.'), () => {});
+
+await app.listen({ port: env.PORT, host: '0.0.0.0' });
+
+async function shutdown() {
+  stopBackups();
+  await app.close();
+  await client.end({ timeout: 5 });
+  process.exit(0);
+}
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
