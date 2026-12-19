@@ -256,6 +256,7 @@ function DataSafety() {
         </div>
       ) : (
         <>
+          {d.backupError && <div className="alerta erro">Problema no bucket de backup. Erro: {d.backupError}.</div>}
           <p style={{ marginTop: 0 }}>
             Backup automático todo dia depois das {d.hour}h.{' '}
             {d.lastOk ? (

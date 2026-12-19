@@ -40,15 +40,22 @@ export async function backupRoutes(app: FastifyInstance) {
     const storageMissing = (['STORAGE_BUCKET', 'STORAGE_ENDPOINT', 'STORAGE_ACCESS_KEY_ID', 'STORAGE_SECRET_ACCESS_KEY'] as const).filter(
       (k) => env.NODE_ENV === 'production' && !env[k],
     );
-    let storageError: string | null = null;
-    try {
-      await storage.exists('diagnostico/ping');
-    } catch (e) {
-      storageError = `${(e as any)?.name ?? 'erro'} ${(e as any)?.$metadata?.httpStatusCode ?? ''}`.trim().slice(0, 120);
-    }
+    const probe = async (st: typeof storage | null | undefined) => {
+      if (!st) return null;
+      try {
+        await st.list('diagnostico/');
+        return null;
+      } catch (e) {
+        const err = e as any;
+        return `${err?.Code ?? err?.name ?? 'erro'} ${err?.$metadata?.httpStatusCode ?? ''}`.trim().slice(0, 120);
+      }
+    };
+    const storageError = await probe(storage);
+    const backupError = await probe(app.deps.backups);
     return {
       files: { ok: !storageError && storageMissing.length === 0, missing: storageMissing, error: storageError },
       enabled: !!app.deps.backups,
+      backupError,
       // Só os NOMES das variáveis vazias (nunca os valores), para ajudar a configurar.
       missing: app.deps.backups ? [] : missingBackupVars(env),
       hour: env.BACKUP_HOUR,
