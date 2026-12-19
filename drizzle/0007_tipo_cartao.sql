@@ -1,0 +1,1 @@
+ALTER TABLE "cards" ADD COLUMN "kind" text DEFAULT 'cartao' NOT NULL;

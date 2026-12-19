@@ -47,11 +47,27 @@ export async function findApiKeyUser(db: Db, header: string) {
  * O que o assistente pode fazer. Tudo o mais é recusado: não apaga nada, não mexe em senha,
  * login, chaves, perfil, backup ou configurações.
  */
+const ID = '[0-9a-f-]{36}';
 const ALLOWED: [string, RegExp][] = [
+  // Cadastrar e corrigir (nunca apagar)
+  ['POST', /^\/api\/bills$/],
+  ['POST', /^\/api\/bills\/import$/],
+  ['POST', /^\/api\/purchases\/import$/],
+  ['PATCH', new RegExp(`^/api/bills/${ID}$`)],
+  ['PATCH', new RegExp(`^/api/bills/${ID}/months/\\d{4}-\\d{2}$`)],
+  ['POST', /^\/api\/cards$/],
+  ['PATCH', new RegExp(`^/api/cards/${ID}$`)],
+  ['POST', /^\/api\/purchases$/],
+  ['PATCH', new RegExp(`^/api/purchases/${ID}$`)],
+  ['PATCH', new RegExp(`^/api/expenses/${ID}$`)],
+  ['PATCH', new RegExp(`^/api/incomes/${ID}$`)],
+  ['POST', /^\/api\/goals$/],
+  ['PATCH', new RegExp(`^/api/goals/${ID}$`)],
+  ['POST', /^\/api\/reminders$/],
   ['GET', /^\/api\/dashboard(\?.*)?$/],
   ['GET', /^\/api\/bills(\?.*)?$/],
   ['POST', /^\/api\/bills\/[0-9a-f-]{36}\/months\/\d{4}-\d{2}\/pay$/],
-  ['GET', /^\/api\/goals(\?.*)?$/],
+  ['GET', /^\/api\/goals(\/[0-9a-f-]{36})?(\?.*)?$/],
   ['POST', /^\/api\/goals\/[0-9a-f-]{36}\/marks$/],
   ['POST', /^\/api\/goals\/[0-9a-f-]{36}\/comments$/],
   ['GET', /^\/api\/cards(\?.*)?$/],

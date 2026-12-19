@@ -50,6 +50,13 @@
       "when": 1797711302116,
       "tag": "0006_modulos",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797716077276,
+      "tag": "0007_tipo_cartao",
+      "breakpoints": true
     }
   ]
 }

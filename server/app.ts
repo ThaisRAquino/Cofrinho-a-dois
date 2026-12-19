@@ -4,7 +4,10 @@ import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import websocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
-import { ZodError } from 'zod';
+import { z, ZodError } from 'zod';
+
+// Mensagens de validação em português.
+z.config(z.locales.pt());
 import { and, eq } from 'drizzle-orm';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -212,10 +215,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       return reply.code(err.statusCode).send({ error: { code: err.code, message: err.message, details: err.details } });
     }
     if (err instanceof ZodError) {
+      const first = err.issues[0];
+      const field = first?.path.join('.');
       return reply.code(400).send({
         error: {
           code: 'invalid',
-          message: err.issues[0]?.message ?? 'Confira os campos.',
+          // Para o assistente, diz qual campo está errado; no app a tela já mostra o campo.
+          message: req.apiKeyId && field ? err.issues.map((i) => `${i.path.join('.') || '(corpo)'}: ${i.message}`).join('; ') : (first?.message ?? 'Confira os campos.'),
           details: err.issues.map((i) => ({ field: i.path.join('.'), message: i.message })),
         },
       });

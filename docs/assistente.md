@@ -1,41 +1,80 @@
-# Assistente (API)
+# Assistente (API do Cofrinho a Dois)
 
-Um assistente pode consultar o resumo do mês e lançar gastos e entradas usando uma **chave de acesso**.
+O assistente consulta e **cadastra** informações por você (contas, cartões, carnês, parcelamentos, gastos, entradas, metas, lembretes). Ele **nunca apaga** nada.
 
-## Como criar a chave
-No app: **Perfil > Assistente > Conectar assistente**. É preciso digitar a senha. A chave aparece **uma única vez**: guarde só na configuração segura do assistente (nunca em código, chat ou e-mail). Ao criar, a dona da conta recebe aviso de segurança no celular e por e-mail. Para cortar o acesso: **Revogar**.
+## Chave
+Crie em **Perfil > Assistente** (pede a senha; a chave aparece uma vez). Guarde só no campo seguro de chaves do assistente. Revogue a qualquer momento.
 
-## Como usar
-Todas as chamadas vão para o endereço do app, com os cabeçalhos:
+## Regras de toda chamada
+- Endereço: `https://cofrinho-a-dois-production.up.railway.app`
+- Cabeçalhos: `Authorization: Bearer <chave>` e `Content-Type: application/json`
+- Todo `POST`/`PATCH` precisa de `Idempotency-Key: <id único>` (repetir o mesmo id devolve a mesma resposta, sem duplicar).
+- Valores em **centavos** (R$ 14,90 = `1490`). Meses `AAAA-MM`, datas `AAAA-MM-DD`.
+- Limite: 60 pedidos por minuto. Importação em lote: até 100 itens por pedido.
+- Erros vêm em português, com o campo: `{"error": {"message": "dueDay: Dia de 1 a 31.", "details": [{"field": "dueDay", ...}]}}`.
+- `owner` (contas e cartões): `"eu"` (só da dona da chave), `"casal"` (dos dois) ou `"parceiro"` (da outra pessoa; sempre fica visível aos dois).
+- Cadastro repetido não duplica: devolve o item existente com `"jaExistia": true`.
 
-```
-Authorization: Bearer <chave>
-Idempotency-Key: <um id único por pedido>   (obrigatório em POST)
-Content-Type: application/json
-```
-
-Repetir um POST com a mesma `Idempotency-Key` não cria nada em dobro: devolve a mesma resposta.
-Limite: 60 pedidos por minuto por chave.
-
-| Ação | Chamada |
+## Consultar
+| O quê | Chamada |
 | --- | --- |
-| Conferir a conexão | `GET /api/assistant/me` |
-| Resumo do mês | `GET /api/dashboard?month=AAAA-MM` |
-| Contas do mês | `GET /api/bills?month=AAAA-MM` |
-| Marcar conta como paga | `POST /api/bills/{id}/months/{AAAA-MM}/pay` `{}` |
-| Metas | `GET /api/goals` |
-| Marcar quadradinho | `POST /api/goals/{id}/marks` `{"index": 0}` |
-| Comentar na meta | `POST /api/goals/{id}/comments` `{"text": "..."}` |
-| Cartões e fatura | `GET /api/cards?month=AAAA-MM` |
-| Parcelas | `GET /api/purchases` |
-| Gastos | `GET /api/expenses?month=AAAA-MM` |
-| Lançar gasto | `POST /api/expenses` `{"description":"Mercado","amountCents":12345,"paymentMethod":"pix","category":"mercado"}` |
-| Lançar gasto no crédito | idem, com `"paymentMethod":"credito","cardId":"...","installments":3` |
-| Entradas | `GET /api/incomes?month=AAAA-MM` |
-| Lançar entrada | `POST /api/incomes` `{"description":"Freela","amountCents":50000}` |
-| Lembretes | `GET /api/reminders` |
+| Conferir conexão e permissões | `GET /api/assistant/me` |
+| Resumo de um mês | `GET /api/dashboard?month=2027-01` |
+| Contas do mês | `GET /api/bills?month=2027-01` |
+| Cartões/carnês e faturas do mês | `GET /api/cards?month=2027-01` |
+| Parcelamentos (situação no mês) | `GET /api/purchases?month=2027-01` |
+| Gastos / entradas do mês | `GET /api/expenses?month=2027-01` / `GET /api/incomes?month=2027-01` |
+| Metas / lembretes | `GET /api/goals` / `GET /api/reminders` |
 
-Valores sempre em **centavos** (R$ 123,45 = 12345). Formas de pagamento: `pix`, `debito`, `credito`, `dinheiro`, `boleto`, `debito_automatico`, `transferencia`.
+## Cadastrar
+**Conta fixa** `POST /api/bills`
+```json
+{"description":"Spotify","amountCents":1490,"dueDay":20,"category":"assinaturas","owner":"casal","recurrence":"mensal","startMonth":"2026-12","notes":"plano família"}
+```
+Opcionais: `endMonth` (último mês), `paymentMethod` (`pix`, `boleto`, `debito`, `debito_automatico`, `credito`, `dinheiro`, `transferencia`), `remindDaysBefore` (0–15).
 
-## O que a chave NÃO pode
-Apagar qualquer coisa, mudar senha, login, perfil, chaves, backup ou configurações. Qualquer outra rota responde 403.
+**Cartão, carnê ou cartão de outra pessoa** `POST /api/cards`
+```json
+{"name":"Nubank","kind":"cartao","owner":"eu","closingDay":3,"dueDay":10,"limitCents":500000}
+{"name":"Carnê do armário","kind":"carne","owner":"casal","dueDay":15}
+{"name":"Cartão da tia","kind":"terceiro","owner":"parceiro","closingDay":25,"dueDay":5}
+```
+
+**Parcelamento** `POST /api/purchases`
+```json
+{"description":"Geladeira","cardId":"<id do cartão>","installmentAmountCents":25000,"totalInstallments":10,"currentInstallment":4,"category":"moradia"}
+```
+Para dizer quando começou, use **um** destes:
+- `currentInstallment` = número da parcela que vem na fatura **deste mês** (ou na fatura de `invoiceMonth`, se informado);
+- `firstInvoiceMonth` = mês da fatura da **parcela 1** (tem prioridade).
+
+O sistema calcula total, última fatura e quanto falta (`lastMonth`, `monthsLeft`, `remainingCents`).
+
+**Gasto** `POST /api/expenses`
+```json
+{"description":"Mercado","amountCents":35090,"date":"2026-12-19","paymentMethod":"pix","category":"mercado","shared":true}
+```
+No crédito: `"paymentMethod":"credito","cardId":"<id>","installments":3` (entra só pela fatura, nunca em dobro).
+
+**Entrada** `POST /api/incomes` → `{"description":"Salário","amountCents":400000,"date":"2026-12-05","recurring":true,"shared":true}`
+
+**Meta** `POST /api/goals` → `{"name":"Viagem","targetCents":300000,"squares":30,"mode":"igual","shared":true}`
+**Lembrete** `POST /api/reminders` → `{"title":"Guardar dinheiro","days":[5,20],"hour":9,"shared":true}`
+
+## Importar em lote
+`POST /api/bills/import` e `POST /api/purchases/import` com `{"items":[ ...mesmos campos acima... ]}`. Cada item é tratado sozinho:
+```json
+{"total":3,"criados":1,"jaExistiam":1,"comErro":1,
+ "resultados":[{"index":0,"ok":true,"jaExistia":false,"item":{...}},
+               {"index":1,"ok":true,"jaExistia":true,"item":{...}},
+               {"index":2,"ok":false,"erro":"dueDay: Dia de 1 a 31."}]}
+```
+
+## Corrigir (sem apagar)
+`PATCH` com o `version` atual do item (vem nas consultas):
+- `PATCH /api/bills/{id}` `{"amountCents":1400,"version":1}` · valor só de um mês: `PATCH /api/bills/{id}/months/2026-12` `{"amountCents":1400,"version":1}`
+- `PATCH /api/cards/{id}`, `/api/purchases/{id}`, `/api/expenses/{id}`, `/api/incomes/{id}`, `/api/goals/{id}`
+- Marcar conta paga: `POST /api/bills/{id}/months/2026-12/pay` `{}` · Quadradinho: `POST /api/goals/{id}/marks` `{"index":0}`
+
+## Proibido para o assistente
+Apagar qualquer coisa; mexer em senha, login, perfil, chaves, backup ou configurações; ver ou mexer em itens individuais da outra pessoa. Tudo o que ele faz aparece em **Perfil > Atualizações do sistema > Só do assistente**, com data, para conferir e desfazer.

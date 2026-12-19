@@ -93,11 +93,11 @@ export async function coupleRoutes(app: FastifyInstance) {
 
   app.get('/api/activity', async (req) => {
     const user = requireUser(req);
-    const q = z.object({ limit: z.coerce.number().int().min(1).max(100).default(30), before: z.coerce.number().int().positive().optional() }).parse(req.query);
+    const q = z.object({ limit: z.coerce.number().int().min(1).max(100).default(30), before: z.coerce.number().int().positive().optional(), actor: z.enum(['assistant', 'user']).optional() }).parse(req.query);
     const rows = await db
       .select()
       .from(activityLog)
-      .where(and(eq(activityLog.coupleId, user.coupleId), or(isNull(activityLog.onlyUserId), eq(activityLog.onlyUserId, user.id)), q.before ? lt(activityLog.id, q.before) : undefined))
+      .where(and(eq(activityLog.coupleId, user.coupleId), or(isNull(activityLog.onlyUserId), eq(activityLog.onlyUserId, user.id)), q.before ? lt(activityLog.id, q.before) : undefined, q.actor ? eq(activityLog.actorKind, q.actor) : undefined))
       .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
       .limit(q.limit);
     return {

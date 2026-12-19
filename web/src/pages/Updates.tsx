@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { get, type Person } from '../api';
@@ -65,10 +66,11 @@ interface Item {
 export function Updates() {
   const me = useMe().data!;
   const people: Record<string, Person> = { [me.user.id]: me.user, ...(me.partner ? { [me.partner.id]: me.partner } : {}) };
+  const [filtro, setFiltro] = useState<'todas' | 'assistant'>('todas');
   const q = useInfiniteQuery({
-    queryKey: ['activity', 'todas'],
+    queryKey: ['activity', filtro],
     initialPageParam: 0,
-    queryFn: ({ pageParam }) => get<{ items: Item[] }>(`/api/activity?limit=30${pageParam ? `&before=${pageParam}` : ''}`),
+    queryFn: ({ pageParam }) => get<{ items: Item[] }>(`/api/activity?limit=30${filtro === 'assistant' ? '&actor=assistant' : ''}${pageParam ? `&before=${pageParam}` : ''}`),
     getNextPageParam: (last) => (last.items.length === 30 ? last.items[last.items.length - 1].id : undefined),
   });
   const items = q.data?.pages.flatMap((p) => p.items) ?? [];
@@ -80,6 +82,15 @@ export function Updates() {
         </Link>
       </p>
       <Cabecalho titulo="Atualizações" sub="Tudo o que foi feito no sistema, do mais novo para o mais antigo" />
+      <div className="abas" role="tablist">
+        <button type="button" role="tab" aria-selected={filtro === 'todas'} onClick={() => setFiltro('todas')}>
+          Tudo
+        </button>
+        <button type="button" role="tab" aria-selected={filtro === 'assistant'} onClick={() => setFiltro('assistant')}>
+          🤖 Só do assistente
+        </button>
+      </div>
+      {filtro === 'assistant' && <p className="dica-suave">Tudo o que o assistente cadastrou ou alterou. Para desfazer, abra o item na tela dele e edite ou exclua.</p>}
       {q.isLoading && <Loading />}
       {!q.isLoading && items.length === 0 && <Vazio icone="🕓">Nada por aqui ainda.</Vazio>}
       {items.length > 0 && (

@@ -141,7 +141,7 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await a.getByLabel('Nome do cartão').fill('Roxinho');
   await a.getByLabel('Fecha dia').fill('25');
   await a.getByLabel('Vence dia').fill('5');
-  await a.getByRole('button', { name: 'Salvar cartão' }).click();
+  await a.getByRole('button', { name: 'Salvar', exact: true }).click();
   await expect(a.getByLabel('Cartão', { exact: true })).toBeVisible();
   await a.getByLabel('Parcelas').selectOption('3');
   await a.getByRole('button', { name: 'Lançar gasto' }).click();
@@ -156,8 +156,23 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await a.getByLabel('Qual parcela vem na fatura deste mês?').fill('8');
   await a.getByRole('button', { name: 'Lançar compra' }).click();
   await expect(a.getByText('Compra parcelada lançada.')).toBeVisible();
+  // Parcela em carnê (sem cartão)
+  await a.getByRole('button', { name: '+ Parcelado' }).click();
+  await a.getByLabel('Onde é pago').selectOption('+novo');
+  await a.getByLabel('Nome (loja ou carnê)').fill('Carnê do armário');
+  await a.getByLabel('Vence dia').fill('15');
+  await a.getByRole('button', { name: 'Salvar', exact: true }).click();
+  await expect(a.getByText('Cadastrado.', { exact: true })).toBeVisible();
+  await a.getByLabel('Onde é pago').selectOption({ label: '🧾 Carnê do armário' });
+  await a.getByLabel('O que foi comprado').fill('Armário');
+  await a.getByLabel('Parcela', { exact: true }).fill('180');
+  await a.getByLabel('Nº de parcelas').fill('12');
+  await a.getByLabel('Qual parcela vem na fatura deste mês?').fill('5');
+  await a.getByRole('button', { name: 'Lançar compra' }).click();
+  await expect(a.getByText('Compra parcelada lançada.')).toBeVisible();
   await a.getByRole('tab', { name: 'Parcelas' }).click();
   await expect(a.getByText('faltam 2 meses')).toBeVisible();
+  await expect(a.getByText('faltam 7 meses')).toBeVisible();
   await shot(a, '16-parcelas');
 
   // Meta com quadradinhos; Bruninho marca um e Ana vê

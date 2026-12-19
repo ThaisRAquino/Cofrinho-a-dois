@@ -3,6 +3,7 @@ import { setup, reset, createCouple, PESSOA1, type Ctx } from './helpers';
 import { addMonths, spMonth, spToday } from '../server/lib/time';
 import { invoiceMonthFor, remainingAfter, splitInstallments, squareValues } from '../server/lib/finance';
 import { runNotifications } from '../server/notify/scheduler';
+import { createApiKey } from '../server/auth/apiKeys';
 
 let ctx: Ctx;
 beforeAll(async () => (ctx = await setup()));
@@ -204,6 +205,26 @@ describe('assistente (chave de API)', () => {
     expect((await ctx.app.inject({ method: 'GET', url: '/api/dashboard', headers: as(key) })).statusCode).toBe(401);
   });
 
+  it('assistente cadastra conta, carnê e parcelado (sem fechamento), corrige, mas não apaga', async () => {
+    const { a } = await createCouple(ctx);
+    const { key } = await chave(a);
+    const call = (method: string, url: string, payload?: object) => ctx.app.inject({ method: method as any, url, headers: as(key), payload });
+    const bill = await call('POST', '/api/bills', { name: 'Internet', amountCents: 9990, dueDay: 10 });
+    expect(bill.statusCode).toBe(201);
+    expect((await call('PATCH', `/api/bills/${bill.json().id}`, { amountCents: 9900, version: 1 })).statusCode).toBe(200);
+    const carne = await call('POST', '/api/cards', { name: 'Carnê do armário', kind: 'carne', dueDay: 15, shared: true });
+    expect(carne.statusCode).toBe(201);
+    const p = await call('POST', '/api/purchases', { cardId: carne.json().id, description: 'Armário', installmentCents: 20000, installments: 12, currentInstallment: 3 });
+    expect(p.statusCode).toBe(201);
+    const cards = (await a.get(`/api/cards?month=${M}`)).json();
+    expect(cards.cards[0]).toMatchObject({ kind: 'carne', closingDay: 15 });
+    expect(cards.invoices[0]).toMatchObject({ totalCents: 20000, kind: 'carne' });
+    expect((await call('POST', '/api/goals', { name: 'Reserva', targetCents: 100000, squares: 10 })).statusCode).toBe(201);
+    expect((await call('POST', '/api/reminders', { title: 'Guardar', days: [5] })).statusCode).toBe(201);
+    expect((await call('DELETE', `/api/bills/${bill.json().id}`)).statusCode).toBe(403);
+    expect((await call('DELETE', `/api/purchases/${p.json().id}`)).statusCode).toBe(403);
+  });
+
   it('limite de pedidos por chave', async () => {
     const { a } = await createCouple(ctx);
     const { key } = await chave(a);
@@ -225,5 +246,62 @@ describe('aviso de fatura', () => {
     const sent = await runNotifications(ctx.db, ctx.app.deps.pusher, at(`${M}-08`));
     expect(sent.filter((s) => s.startsWith('invoice:'))).toHaveLength(2);
     expect(await runNotifications(ctx.db, ctx.app.deps.pusher, at(`${M}-08`))).toHaveLength(0);
+  });
+});
+
+describe('assistente: cadastro e importação', () => {
+  // cria direto (o limite de 5 chaves a cada 15 min por aparelho vale para a rota)
+  async function chave(_a: any, userId: string) {
+    return createApiKey(ctx.db, userId, 'Alan');
+  }
+  const h = (key: string) => ({ authorization: `Bearer ${key}`, 'idempotency-key': crypto.randomUUID() });
+
+  it('cadastra no formato do assistente, não duplica, importa em lote e registra no histórico', async () => {
+    const { a, b, userA, userB } = await createCouple(ctx);
+    const { key } = await chave(a, userA.id);
+    const call = (method: string, url: string, payload?: unknown) => ctx.app.inject({ method: method as any, url, headers: h(key), payload: payload as any });
+
+    const bill = { description: 'Aluguel', amountCents: 150000, dueDay: 10, category: 'moradia', owner: 'casal', recurrence: 'mensal', startMonth: M };
+    const r1 = await call('POST', '/api/bills', bill);
+    expect(r1.statusCode).toBe(201);
+    expect(r1.json()).toMatchObject({ name: 'Aluguel', jaExistia: false, shared: true });
+    const r2 = await call('POST', '/api/bills', bill);
+    expect(r2.json()).toMatchObject({ id: r1.json().id, jaExistia: true });
+
+    // do parceiro: sempre visível aos dois
+    const dele = await call('POST', '/api/bills', { description: 'Academia', amountCents: 9000, dueDay: 5, owner: 'parceiro' });
+    expect(dele.json()).toMatchObject({ ownerId: userB.id, shared: true });
+    expect((await b.get(`/api/bills?month=${M}`)).json().items).toHaveLength(2);
+
+    const erro = await call('POST', '/api/bills', { description: 'X', amountCents: 100, dueDay: 40, owner: 'outro' });
+    expect(erro.statusCode).toBe(400);
+    expect(erro.json().error.message).toMatch(/owner|dueDay/);
+
+    const imp = await call('POST', '/api/bills/import', {
+      items: [bill, { description: 'Luz', amountCents: 20000, dueDay: 15 }, { description: '', amountCents: -1, dueDay: 0 }],
+    });
+    expect(imp.statusCode).toBe(200);
+    expect(imp.json()).toMatchObject({ total: 3, criados: 1, jaExistiam: 1, comErro: 1 });
+    expect(imp.json().resultados[2].erro).toMatch(/name|amountCents|dueDay/);
+
+    const card = await call('POST', '/api/cards', { name: 'Cartão roxo', owner: 'eu', closingDay: 3, dueDay: 10, limitCents: 500000 });
+    expect(card.statusCode).toBe(201);
+    expect((await call('POST', '/api/cards', { name: 'cartão roxo', closingDay: 3, dueDay: 10 })).json().jaExistia).toBe(true);
+    const compra = { description: 'Sofá', cardId: card.json().id, installmentAmountCents: 30000, totalInstallments: 10, currentInstallment: 4, firstInvoiceMonth: addMonths(M, -3), category: 'moradia' };
+    const p1 = await call('POST', '/api/purchases', compra);
+    expect(p1.statusCode).toBe(201);
+    expect(p1.json()).toMatchObject({ totalCents: 300000, lastMonth: addMonths(M, 6), currentNumber: 4, jaExistia: false });
+    const pimp = await call('POST', '/api/purchases/import', [compra, { ...compra, cardId: '00000000-0000-0000-0000-000000000000' }]);
+    expect(pimp.json()).toMatchObject({ jaExistiam: 1, comErro: 1 });
+    expect(pimp.json().resultados[1].erro).toMatch(/cardId/);
+
+    expect((await call('GET', `/api/purchases?month=${addMonths(M, 6)}`)).json().items[0].currentNumber).toBe(10);
+    expect((await call('GET', `/api/dashboard?month=${addMonths(M, 2)}`)).statusCode).toBe(200);
+    const me = (await call('GET', '/api/assistant/me')).json();
+    expect(me.canDo.join(' ')).toContain('/api/bills/import');
+
+    const hist = (await a.get('/api/activity?actor=assistant&limit=50')).json().items;
+    expect(hist.length).toBeGreaterThanOrEqual(5);
+    expect(hist.every((i: any) => i.actorKind === 'assistant')).toBe(true);
   });
 });

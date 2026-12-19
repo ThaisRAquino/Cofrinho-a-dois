@@ -1,11 +1,13 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { importList, importSummary, itemError } from '../lib/importing';
+import { normCard, normPurchase, resolveOwner, sameText } from '../lib/assistantInput';
 import { z } from 'zod';
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { cardInvoices, cards, expenses, purchases } from '../db/schema';
 import type { Db } from '../db/client';
 import { requireUser, type SessionUser } from '../auth/sessions';
 import { actorOf } from '../auth/apiKeys';
-import { badRequest, conflict, notFound } from '../errors';
+import { AppError, badRequest, conflict, notFound } from '../errors';
 import { logActivity } from '../lib/activity';
 import { assertOwner, assertVisible, canSee, CATEGORIAS, onlyFor, patchOf } from '../lib/items';
 import { invoiceMonthFor, parcelIn, remainingAfter } from '../lib/finance';
@@ -17,9 +19,12 @@ type Purchase = typeof purchases.$inferSelect;
 const cents = z.number().int('Valor inválido.').min(1, 'Informe o valor.').max(100_000_000, 'Valor alto demais.');
 const day = z.number().int().min(1, 'Dia de 1 a 31.').max(31, 'Dia de 1 a 31.');
 
+export const KINDS = ['cartao', 'carne', 'terceiro'] as const;
 const cardInput = z.object({
-  name: z.string().trim().min(1, 'Dê um nome para o cartão.').max(40, 'Nome com até 40 letras.'),
-  closingDay: day,
+  name: z.string().trim().min(1, 'Dê um nome.').max(40, 'Nome com até 40 letras.'),
+  kind: z.enum(KINDS).default('cartao'),
+  /** Carnê/boleto não tem fechamento: se não vier, usa o dia do vencimento. */
+  closingDay: day.optional(),
   dueDay: day,
   limitCents: z.number().int().min(0).max(100_000_000).nullable().optional(),
   shared: z.boolean().default(false),
@@ -71,6 +76,7 @@ export async function invoicesFor(db: Db, cardList: Card[], ps: Purchase[], mont
       return {
         cardId: c.id,
         cardName: c.name,
+        kind: c.kind,
         ownerId: c.ownerId,
         shared: c.shared,
         archived: !!c.archivedAt,
@@ -137,6 +143,7 @@ export async function cardRoutes(app: FastifyInstance) {
       cards: list.map((c) => ({
         id: c.id,
         name: c.name,
+        kind: c.kind,
         closingDay: c.closingDay,
         dueDay: c.dueDay,
         limitCents: c.limitCents,
@@ -153,16 +160,41 @@ export async function cardRoutes(app: FastifyInstance) {
     };
   });
 
-  app.post('/api/cards', async (req, reply) => {
+  async function createCard(req: FastifyRequest, raw: unknown) {
     const user = requireUser(req);
-    const b = cardInput.parse(req.body);
+    const fromAssistant = !!req.apiKeyId;
+    let input = raw;
+    let ownerSpec: unknown;
+    if (fromAssistant) ({ body: input, owner: ownerSpec } = normCard(raw));
+    const b = cardInput.parse(input);
+    const own = fromAssistant ? await resolveOwner(db, user, ownerSpec, b.shared) : { ownerId: user.id, shared: b.shared };
+    if (fromAssistant) {
+      const same = (await visibleCards(db, user)).find((c) => !c.archivedAt && sameText(c.name, b.name));
+      if (same) return { card: same, jaExistia: true };
+    }
     const [c] = await db
       .insert(cards)
-      .values({ coupleId: user.coupleId, ownerId: user.id, ...b, limitCents: b.limitCents ?? null })
+      .values({ coupleId: user.coupleId, ...b, ownerId: own.ownerId, shared: own.shared, closingDay: b.closingDay ?? b.dueDay, limitCents: b.limitCents ?? null })
       .returning();
     await logActivity(db, user.coupleId, actorOf(req), 'card.created', 'card', c.id, { name: c.name }, onlyFor(c));
-    changed(user);
-    return reply.code(201).send({ id: c.id });
+    return { card: c, jaExistia: false };
+  }
+  const cardOut = (r: { card: Card; jaExistia: boolean }) => ({
+    id: r.card.id,
+    name: r.card.name,
+    kind: r.card.kind,
+    closingDay: r.card.closingDay,
+    dueDay: r.card.dueDay,
+    limitCents: r.card.limitCents,
+    ownerId: r.card.ownerId,
+    shared: r.card.shared,
+    jaExistia: r.jaExistia,
+  });
+
+  app.post('/api/cards', async (req, reply) => {
+    const r = await createCard(req, req.body);
+    changed(requireUser(req));
+    return reply.code(r.jaExistia ? 200 : 201).send(cardOut(r));
   });
 
   app.patch<{ Params: { id: string } }>('/api/cards/:id', async (req) => {
@@ -174,6 +206,7 @@ export async function cardRoutes(app: FastifyInstance) {
       .update(cards)
       .set({
         ...(b.name !== undefined && { name: b.name }),
+        ...(b.kind !== undefined && { kind: b.kind }),
         ...(b.closingDay !== undefined && { closingDay: b.closingDay }),
         ...(b.dueDay !== undefined && { dueDay: b.dueDay }),
         ...(b.limitCents !== undefined && { limitCents: b.limitCents }),
@@ -250,7 +283,8 @@ export async function cardRoutes(app: FastifyInstance) {
   /** Todas as compras parceladas, com quantas parcelas faltam, e o mapa dos próximos 12 meses. */
   app.get('/api/purchases', async (req) => {
     const user = requireUser(req);
-    const m = spMonth();
+    const q = z.object({ month: z.string().regex(MONTH_RE, 'month: use AAAA-MM.').optional() }).parse(req.query);
+    const m = q.month ?? spMonth();
     const { cards: list, purchases: ps } = await visiblePurchases(db, user);
     const items = ps.map((p) => purchaseView(p, m)).sort((a, b) => a.lastMonth.localeCompare(b.lastMonth));
     const map = Array.from({ length: 12 }, (_, i) => {
@@ -274,20 +308,33 @@ export async function cardRoutes(app: FastifyInstance) {
     purchaseDate: z.string().regex(DATE_RE, 'Data inválida.').optional(),
     /** Para compras antigas: qual parcela cai na fatura deste mês (ex.: 4 de 10). */
     currentInstallment: z.number().int().min(1).optional(),
+    /** Mês da fatura da 1ª parcela (AAAA-MM). Se vier, tem prioridade. */
+    firstMonth: z.string().regex(MONTH_RE, 'use AAAA-MM.').optional(),
+    /** Com currentInstallment: em qual fatura cai essa parcela (padrão: mês atual). */
+    invoiceMonth: z.string().regex(MONTH_RE, 'use AAAA-MM.').optional(),
   });
 
-  app.post('/api/purchases', async (req, reply) => {
+  async function createPurchase(req: FastifyRequest, raw: unknown) {
     const user = requireUser(req);
-    const b = purchaseInput.parse(req.body);
+    const fromAssistant = !!req.apiKeyId;
+    const b = purchaseInput.parse(fromAssistant ? normPurchase(raw).body : raw);
     const [c] = await db.select().from(cards).where(eq(cards.id, b.cardId));
-    const card = assertVisible(c, user, 'Cartão') as Card;
-    if (card.archivedAt) throw badRequest('Esse cartão está arquivado.');
+    if (!canSee(c, user)) throw new AppError(404, 'not_found', 'cardId: cartão não encontrado.', [{ field: 'cardId', message: 'cartão não encontrado.' }]);
+    const card = c as Card;
+    if (card.archivedAt) throw badRequest('cardId: esse cartão está arquivado.');
     const total = b.totalCents ?? (b.installmentCents ? b.installmentCents * b.installments : undefined);
-    if (!total) throw badRequest('Informe o valor total ou o valor da parcela.');
-    if (b.currentInstallment && b.currentInstallment > b.installments) throw badRequest('A parcela atual não pode passar do total de parcelas.');
-    const firstMonth = b.currentInstallment
-      ? addMonths(spMonth(), -(b.currentInstallment - 1))
-      : invoiceMonthFor(b.purchaseDate ?? spToday(), card.closingDay, card.dueDay);
+    if (!total) throw badRequest('installmentAmountCents: informe o valor da parcela (ou totalCents).');
+    if (b.currentInstallment && b.currentInstallment > b.installments) throw badRequest('currentInstallment: não pode passar do total de parcelas.');
+    const firstMonth = b.firstMonth
+      ? b.firstMonth
+      : b.currentInstallment
+        ? addMonths(b.invoiceMonth ?? spMonth(), -(b.currentInstallment - 1))
+        : invoiceMonthFor(b.purchaseDate ?? spToday(), card.closingDay, card.dueDay);
+    if (fromAssistant) {
+      const { purchases: ps } = await visiblePurchases(db, user, [card]);
+      const same = ps.find((p) => sameText(p.description, b.description) && p.totalCents === total && p.installments === b.installments && p.firstMonth === firstMonth);
+      if (same) return { purchase: same, card, jaExistia: true };
+    }
     const [p] = await db
       .insert(purchases)
       .values({
@@ -299,13 +346,42 @@ export async function cardRoutes(app: FastifyInstance) {
         installments: b.installments,
         firstMonth,
         category: b.category,
-        purchaseDate: b.purchaseDate ?? (b.currentInstallment ? null : spToday()),
+        purchaseDate: b.purchaseDate ?? (b.currentInstallment || b.firstMonth ? null : spToday()),
       })
       .returning();
     await logActivity(db, user.coupleId, actorOf(req), 'purchase.created', 'purchase', p.id, { name: p.description, amountCents: total, installments: p.installments }, onlyFor(card));
+    return { purchase: p, card, jaExistia: false };
+  }
+  const purchaseOut = (r: { purchase: Purchase; card: Card; jaExistia: boolean }) => ({
+    ...purchaseView(r.purchase),
+    cardName: r.card.name,
+    installmentAmountCents: Math.round(r.purchase.totalCents / r.purchase.installments),
+    jaExistia: r.jaExistia,
+  });
+
+  app.post('/api/purchases', async (req, reply) => {
+    const user = requireUser(req);
+    const r = await createPurchase(req, req.body);
     changed(user);
     hub.publish(user.coupleId, { type: 'expenses.changed', by: user.id });
-    return reply.code(201).send({ id: p.id, firstMonth });
+    return reply.code(r.jaExistia ? 200 : 201).send(purchaseOut(r));
+  });
+
+  app.post('/api/purchases/import', { bodyLimit: 512 * 1024 }, async (req) => {
+    const user = requireUser(req);
+    const items = importList(req.body);
+    const results = [];
+    for (let i = 0; i < items.length; i++) {
+      try {
+        const r = await createPurchase(req, items[i]);
+        results.push({ index: i, ok: true, jaExistia: r.jaExistia, item: purchaseOut(r) });
+      } catch (e) {
+        results.push({ index: i, ok: false, ...itemError(e) });
+      }
+    }
+    changed(user);
+    hub.publish(user.coupleId, { type: 'expenses.changed', by: user.id });
+    return importSummary(results);
   });
 
   app.patch<{ Params: { id: string } }>('/api/purchases/:id', async (req) => {

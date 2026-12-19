@@ -405,6 +405,7 @@ export const cards = pgTable(
       .notNull()
       .references(() => users.id),
     name: text().notNull(),
+    kind: text().notNull().default('cartao'), // 'cartao' | 'carne' (boleto/carnê) | 'terceiro' (cartão de outra pessoa)
     closingDay: integer('closing_day').notNull(),
     dueDay: integer('due_day').notNull(),
     limitCents: integer('limit_cents'),

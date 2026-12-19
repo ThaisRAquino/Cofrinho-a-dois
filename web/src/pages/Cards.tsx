@@ -32,6 +32,7 @@ import {
 export interface Card {
   id: string;
   name: string;
+  kind: 'cartao' | 'carne' | 'terceiro';
   closingDay: number;
   dueDay: number;
   limitCents: number | null;
@@ -45,6 +46,7 @@ export interface Card {
 interface Invoice {
   cardId: string;
   cardName: string;
+  kind: Card['kind'];
   ownerId: string;
   shared: boolean;
   month: string;
@@ -71,6 +73,12 @@ interface Purchase {
   version: number;
 }
 const KEYS = [['cards'], ['purchases'], ['expenses']];
+export const ICONE_TIPO: Record<string, string> = { cartao: '💳', carne: '🧾', terceiro: '🤝' };
+const TIPOS: [Card['kind'], string][] = [
+  ['cartao', '💳 Cartão nosso'],
+  ['carne', '🧾 Carnê ou boleto'],
+  ['terceiro', '🤝 Cartão de outra pessoa'],
+];
 
 export function useCards(mes = mesAtual()) {
   return useQuery({ queryKey: ['cards', mes], queryFn: () => get<{ month: string; cards: Card[]; invoices: Invoice[]; totalCents: number }>(`/api/cards?month=${mes}`) });
@@ -103,7 +111,7 @@ export function Cards() {
           [
             ['faturas', 'Faturas'],
             ['parcelas', 'Parcelas'],
-            ['cartoes', 'Cartões'],
+            ['cartoes', 'Cartões e carnês'],
           ] as const
         ).map(([k, t]) => (
           <button key={k} type="button" role="tab" aria-selected={aba === k} onClick={() => setAba(k)}>
@@ -123,10 +131,10 @@ function SemCartao() {
   const [novo, setNovo] = useState(false);
   return (
     <Vazio icone="💳">
-      Cadastre o cartão com o dia de fechamento e de vencimento. As compras no crédito e as parceladas entram sozinhas na fatura certa.
+      Cadastre o cartão (com fechamento e vencimento), o carnê/boleto ou o cartão de outra pessoa onde há parcelas. As compras entram sozinhas no mês certo.
       <br />
       <button type="button" className="botao secundario" style={{ marginTop: 12 }} onClick={() => setNovo(true)}>
-        Cadastrar cartão
+        Cadastrar
       </button>
       {novo && <FormCartao c={null} onClose={() => setNovo(false)} />}
     </Vazio>
@@ -156,7 +164,10 @@ function Faturas() {
         return (
           <section key={inv.cardId} className="cartao">
             <div className="titulo-cartao">
-              <h2>💳 {inv.cardName}</h2>
+              <h2>
+                {ICONE_TIPO[inv.kind]} {inv.kind === 'carne' ? '' : 'Fatura '}
+                {inv.cardName}
+              </h2>
               <Dono me={me} id={inv.ownerId} shared={inv.shared} />
             </div>
             <div className="detalhe-valor" style={{ margin: 0 }}>
@@ -324,11 +335,13 @@ function Cartoes() {
           .map((c) => (
             <li key={c.id} className="cartao" style={{ marginBottom: 0 }}>
               <div className="titulo-cartao">
-                <h2>💳 {c.name}</h2>
+                <h2>
+                  {ICONE_TIPO[c.kind]} {c.name}
+                </h2>
                 <Dono me={me} id={c.ownerId} shared={c.shared} />
               </div>
               <p className="dica-suave" style={{ marginTop: 0 }}>
-                Fecha dia {c.closingDay} · vence dia {c.dueDay}
+                {c.kind === 'carne' ? `Carnê/boleto · vence dia ${c.dueDay}` : `${c.kind === 'terceiro' ? 'Cartão de outra pessoa · ' : ''}Fecha dia ${c.closingDay} · vence dia ${c.dueDay}`}
               </p>
               {c.limitCents ? (
                 <>
@@ -348,7 +361,7 @@ function Cartoes() {
       </ul>
       {q.data.cards.length > 0 && (
         <button type="button" className="botao secundario" onClick={() => setForm('novo')}>
-          + Cadastrar outro cartão
+          + Cadastrar cartão, carnê ou cartão de outra pessoa
         </button>
       )}
       {q.data.cards.some((c) => c.archived) && (
@@ -373,10 +386,11 @@ function Cartoes() {
   );
 }
 
-export function FormCartao({ c, onClose }: { c: Card | null; onClose: () => void }) {
+export function FormCartao({ c, onClose, tipoInicial }: { c: Card | null; onClose: () => void; tipoInicial?: Card['kind'] }) {
   const me = useMe().data!;
   const { busy, erro, setErro, run } = useAcao();
   const [nome, setNome] = useState(c?.name ?? '');
+  const [tipo, setTipo] = useState<Card['kind']>(c?.kind ?? tipoInicial ?? 'cartao');
   const [fecha, setFecha] = useState(String(c?.closingDay ?? ''));
   const [vence, setVence] = useState(String(c?.dueDay ?? ''));
   const [limite, setLimite] = useState<number | null>(c?.limitCents ?? null);
@@ -386,35 +400,50 @@ export function FormCartao({ c, onClose }: { c: Card | null; onClose: () => void
 
   async function salvar(e: React.FormEvent) {
     e.preventDefault();
-    const f = Number(fecha);
     const v = Number(vence);
-    if (!nome.trim()) return setErro('Dê um nome para o cartão.');
-    if (!f || f < 1 || f > 31 || !v || v < 1 || v > 31) return setErro('Dias de fechamento e vencimento de 1 a 31.');
-    const body = { name: nome, closingDay: f, dueDay: v, limitCents: limite || null, remindDaysBefore: Number(aviso), shared };
+    const f = tipo === 'carne' ? v : Number(fecha);
+    if (!nome.trim()) return setErro('Dê um nome.');
+    if (!f || f < 1 || f > 31 || !v || v < 1 || v > 31) return setErro(tipo === 'carne' ? 'Dia do vencimento de 1 a 31.' : 'Dias de fechamento e vencimento de 1 a 31.');
+    const body = { name: nome, kind: tipo, closingDay: f, dueDay: v, limitCents: limite || null, remindDaysBefore: Number(aviso), shared };
     const ok = c
-      ? await run(() => patch(`/api/cards/${c.id}`, { ...body, version: c.version }), { ok: 'Cartão atualizado.', keys: KEYS })
-      : await run(() => post('/api/cards', body), { ok: 'Cartão cadastrado.', keys: KEYS });
+      ? await run(() => patch(`/api/cards/${c.id}`, { ...body, version: c.version }), { ok: 'Atualizado.', keys: KEYS })
+      : await run(() => post('/api/cards', body), { ok: 'Cadastrado.', keys: KEYS });
     if (ok) onClose();
   }
 
   return (
-    <Folha titulo={c ? 'Editar cartão' : 'Novo cartão'} onClose={onClose}>
+    <Folha titulo={c ? 'Editar' : 'Novo cartão ou carnê'} onClose={onClose}>
       <form onSubmit={salvar} noValidate>
-        <Campo id="cn" label="Nome do cartão">
-          <input id="cn" type="text" maxLength={40} value={nome} placeholder="Ex.: Nubank, Inter" onChange={(e) => setNome(e.target.value)} />
+        <div className="campo">
+          <span className="rotulo">Tipo</span>
+          <Escolha label="Tipo" value={tipo} onChange={setTipo} options={TIPOS} />
+        </div>
+        <Campo id="cn" label={tipo === 'carne' ? 'Nome (loja ou carnê)' : 'Nome do cartão'}>
+          <input
+            id="cn"
+            type="text"
+            maxLength={40}
+            value={nome}
+            placeholder={tipo === 'carne' ? 'Ex.: Carnê da loja de móveis' : tipo === 'terceiro' ? 'Ex.: Cartão da tia' : 'Ex.: Nubank, Inter'}
+            onChange={(e) => setNome(e.target.value)}
+          />
         </Campo>
         <div className="grade-2">
-          <Campo id="cf" label="Fecha dia" dica="Melhor dia de compra">
-            <input id="cf" type="number" inputMode="numeric" min={1} max={31} value={fecha} onChange={(e) => setFecha(e.target.value)} />
-          </Campo>
+          {tipo !== 'carne' && (
+            <Campo id="cf" label="Fecha dia" dica="Melhor dia de compra">
+              <input id="cf" type="number" inputMode="numeric" min={1} max={31} value={fecha} onChange={(e) => setFecha(e.target.value)} />
+            </Campo>
+          )}
           <Campo id="cv" label="Vence dia">
             <input id="cv" type="number" inputMode="numeric" min={1} max={31} value={vence} onChange={(e) => setVence(e.target.value)} />
           </Campo>
         </div>
-        <Campo id="cl" label="Limite (opcional)">
-          <MoneyInput id="cl" value={limite} onChange={setLimite} />
-        </Campo>
-        <Campo id="ca" label="Aviso da fatura no celular">
+        {tipo === 'cartao' && (
+          <Campo id="cl" label="Limite (opcional)">
+            <MoneyInput id="cl" value={limite} onChange={setLimite} />
+          </Campo>
+        )}
+        <Campo id="ca" label={tipo === 'carne' ? 'Aviso da parcela no celular' : 'Aviso da fatura no celular'}>
           <select id="ca" value={aviso} onChange={(e) => setAviso(e.target.value)}>
             <option value="0">Só no dia do vencimento</option>
             <option value="1">1 dia antes</option>
@@ -426,7 +455,7 @@ export function FormCartao({ c, onClose }: { c: Card | null; onClose: () => void
         <QuemVe me={me} shared={shared} onChange={setShared} disabled={!dono} />
         <Erro msg={erro} />
         <button type="submit" className="botao" disabled={busy}>
-          {busy ? 'Salvando...' : 'Salvar cartão'}
+          {busy ? 'Salvando...' : 'Salvar'}
         </button>
         {c && dono && (
           <button
@@ -435,11 +464,11 @@ export function FormCartao({ c, onClose }: { c: Card | null; onClose: () => void
             style={{ marginTop: 10 }}
             disabled={busy}
             onClick={async () => {
-              if (!confirm(`Arquivar o cartão "${c.name}"? As compras e faturas continuam no histórico.`)) return;
+              if (!confirm(`Arquivar "${c.name}"? As compras e faturas continuam no histórico.`)) return;
               if (await run(() => del(`/api/cards/${c.id}`), { ok: 'Cartão arquivado.', keys: KEYS })) onClose();
             }}
           >
-            Arquivar cartão
+            Arquivar
           </button>
         )}
       </form>
@@ -460,6 +489,7 @@ function FormCompra({ onClose }: { onClose: () => void }) {
   const [atual, setAtual] = useState('1');
   const [data, setData] = useState(hojeSP());
   const [categoria, setCategoria] = useState('outros');
+  const [novo, setNovo] = useState(false);
   const card = cardId || ativos[0]?.id || '';
 
   if (cards.isLoading) return null;
@@ -490,13 +520,14 @@ function FormCompra({ onClose }: { onClose: () => void }) {
   return (
     <Folha titulo="Compra parcelada" onClose={onClose}>
       <form onSubmit={salvar} noValidate>
-        <Campo id="pc" label="Cartão">
-          <select id="pc" value={card} onChange={(e) => setCardId(e.target.value)}>
+        <Campo id="pc" label="Onde é pago">
+          <select id="pc" value={card} onChange={(e) => (e.target.value === '+novo' ? setNovo(true) : setCardId(e.target.value))}>
             {ativos.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.name}
+                {ICONE_TIPO[c.kind]} {c.name}
               </option>
             ))}
+            <option value="+novo">+ Outro (carnê, boleto ou cartão de outra pessoa)</option>
           </select>
         </Campo>
         <Campo id="pd" label="O que foi comprado">
@@ -551,6 +582,7 @@ function FormCompra({ onClose }: { onClose: () => void }) {
           {busy ? 'Salvando...' : 'Lançar compra'}
         </button>
       </form>
+      {novo && <FormCartao c={null} tipoInicial="carne" onClose={() => setNovo(false)} />}
     </Folha>
   );
 }

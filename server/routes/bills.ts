@@ -1,5 +1,7 @@
 import { actorOf } from '../auth/apiKeys';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { importList, importSummary, itemError } from '../lib/importing';
+import { normBill, resolveOwner, sameText } from '../lib/assistantInput';
 import { z } from 'zod';
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { attachments, billMonths, bills } from '../db/schema';
@@ -142,23 +144,35 @@ export async function billRoutes(app: FastifyInstance) {
     };
   });
 
-  app.post('/api/bills', async (req, reply) => {
+  /** Cadastra uma conta. Pelo assistente: aceita o formato dele e não duplica conta igual. */
+  async function createBill(req: FastifyRequest, raw: unknown) {
     const user = requireUser(req);
-    const body = billInput.parse(req.body);
+    const fromAssistant = !!req.apiKeyId;
+    let input = raw;
+    let ownerSpec: unknown;
+    if (fromAssistant) ({ body: input, owner: ownerSpec } = normBill(raw));
+    const body = billInput.parse(input);
+    const own = fromAssistant ? await resolveOwner(db, user, ownerSpec, body.shared) : { ownerId: user.id, shared: body.shared };
     const start = body.startMonth ?? spMonth();
-    if (body.endMonth && monthDiff(start, body.endMonth) < 0) throw badRequest('O mês final precisa ser depois do início.');
+    if (body.endMonth && monthDiff(start, body.endMonth) < 0) throw badRequest('endMonth: o mês final precisa ser depois do início.');
+    if (fromAssistant) {
+      const same = (await visibleBills(db, user)).find(
+        (b) => !b.archivedAt && sameText(b.name, body.name) && b.amountCents === body.amountCents && b.dueDay === body.dueDay,
+      );
+      if (same) return { bill: same, jaExistia: true };
+    }
     const [b] = await db
       .insert(bills)
       .values({
         coupleId: user.coupleId,
-        ownerId: user.id,
+        ownerId: own.ownerId,
         createdBy: user.id,
         name: body.name,
         amountCents: body.amountCents,
         dueDay: body.dueDay,
         category: body.category,
         paymentMethod: body.paymentMethod,
-        shared: body.shared,
+        shared: own.shared,
         remindDaysBefore: body.remindDaysBefore,
         startMonth: start,
         endMonth: body.endMonth ?? null,
@@ -166,8 +180,31 @@ export async function billRoutes(app: FastifyInstance) {
       })
       .returning();
     await logActivity(db, user.coupleId, actorOf(req), 'bill.created', 'bill', b.id, { name: b.name, amountCents: b.amountCents }, onlyFor(b));
+    return { bill: b, jaExistia: false };
+  }
+  const billOut = (r: { bill: Bill; jaExistia: boolean }) => ({ ...view(r.bill, undefined, [], spToday()), description: r.bill.name, jaExistia: r.jaExistia });
+
+  app.post('/api/bills', async (req, reply) => {
+    const r = await createBill(req, req.body);
+    changed(requireUser(req));
+    return reply.code(r.jaExistia ? 200 : 201).send(billOut(r));
+  });
+
+  /** Importação em lote: cada item é tratado sozinho; um erro não derruba os outros. */
+  app.post('/api/bills/import', { bodyLimit: 512 * 1024 }, async (req) => {
+    const user = requireUser(req);
+    const items = importList(req.body);
+    const results = [];
+    for (let i = 0; i < items.length; i++) {
+      try {
+        const r = await createBill(req, items[i]);
+        results.push({ index: i, ok: true, jaExistia: r.jaExistia, item: billOut(r) });
+      } catch (e) {
+        results.push({ index: i, ok: false, ...itemError(e) });
+      }
+    }
     changed(user);
-    return reply.code(201).send({ id: b.id });
+    return importSummary(results);
   });
 
   /** Muda a conta (vale deste mês em diante; meses já pagos não mudam). */
