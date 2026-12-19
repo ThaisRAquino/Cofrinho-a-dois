@@ -2,6 +2,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { bills, cards, purchases, reminders, users } from '../db/schema';
 import { invoicesFor } from '../routes/cards';
+import { isLinked } from '../lib/links';
 import { pushOnce, type Pusher } from '../lib/push';
 import { addMonths, dayDiff, lastDayOfMonth, spMonth, spParts, spToday } from '../lib/time';
 import { brl } from '../lib/money';
@@ -82,6 +83,8 @@ export async function runNotifications(db: Db, pusher: Pusher, now = new Date(),
       for (const inv of invs) {
         if (inv.paidAt || inv.totalCents <= 0) continue;
         const c = allCards.find((x) => x.id === inv.cardId)!;
+        // Ligado a uma conta fixa: o aviso já vem pela conta (não avisa duas vezes).
+        if (all.some((b) => isLinked(b, c))) continue;
         const left = dayDiff(today, inv.dueDate);
         const name = `Fatura ${c.name}`;
         let stage: string | null = null;

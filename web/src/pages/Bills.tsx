@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { del, get, patch, post } from '../api';
 import { useMe } from '../hooks';
 import { Loading } from '../components/Layout';
+import { ICONE_TIPO, useCards } from './Cards';
 import {
   Anexos,
   brl,
@@ -43,6 +44,7 @@ interface BillItem {
   startMonth: string;
   endMonth: string | null;
   notes: string | null;
+  cardId: string | null;
   version: number;
   month: {
     id: string;
@@ -247,6 +249,7 @@ function Detalhe({ b, mes, onClose, onEdit }: { b: BillItem; mes: string; onClos
           <Dono me={me} id={b.ownerId} shared={b.shared} />
         </div>
       )}
+      <Ligada b={b} />
       {b.notes && <p className="dica-suave">{b.notes}</p>}
 
       <h3 style={{ marginTop: 16 }}>Comprovante</h3>
@@ -326,6 +329,25 @@ function Detalhe({ b, mes, onClose, onEdit }: { b: BillItem; mes: string; onClos
   );
 }
 
+/** Cartão/carnê ligado (escolhido ou pelo mesmo nome). */
+function useLigado(cardId: string | null, nome: string) {
+  const cards = useCards().data?.cards.filter((c) => !c.archived) ?? [];
+  return cardId ? cards.find((c) => c.id === cardId) : cards.find((c) => c.name.trim().toLowerCase() === nome.trim().toLowerCase());
+}
+
+function Ligada({ b }: { b: BillItem }) {
+  const c = useLigado(b.cardId, b.name);
+  if (!c) return null;
+  return (
+    <div className="detalhe-linha">
+      <span>Paga a fatura/carnê</span>
+      <span>
+        {ICONE_TIPO[c.kind]} {c.name}
+      </span>
+    </div>
+  );
+}
+
 function FormConta({ b, mes, onClose }: { b: BillItem | null; mes: string; onClose: () => void }) {
   const me = useMe().data!;
   const { busy, erro, setErro, run } = useAcao();
@@ -339,6 +361,9 @@ function FormConta({ b, mes, onClose }: { b: BillItem | null; mes: string; onClo
   const [temFim, setTemFim] = useState(!!b?.endMonth);
   const [fim, setFim] = useState(b?.endMonth ?? '');
   const [notas, setNotas] = useState(b?.notes ?? '');
+  const [cardId, setCardId] = useState<string>(b?.cardId ?? '');
+  const cartoes = useCards().data?.cards.filter((c) => !c.archived) ?? [];
+  const ligadoPorNome = !cardId ? cartoes.find((c) => c.name.trim().toLowerCase() === nome.trim().toLowerCase()) : undefined;
 
   async function salvar(e: React.FormEvent) {
     e.preventDefault();
@@ -356,6 +381,7 @@ function FormConta({ b, mes, onClose }: { b: BillItem | null; mes: string; onClo
       shared,
       endMonth: temFim && fim ? fim : null,
       notes: notas.trim() || null,
+      cardId: cardId || null,
     };
     const ok = b
       ? await run(() => patch(`/api/bills/${b.id}`, { ...body, version: b.version }), { ok: 'Conta atualizada.', keys: KEYS })
@@ -390,6 +416,26 @@ function FormConta({ b, mes, onClose }: { b: BillItem | null; mes: string; onClo
             ))}
           </select>
         </Campo>
+        {cartoes.length > 0 && (
+          <Campo
+            id="ligada"
+            label="Esta conta paga a fatura ou carnê de"
+            dica={
+              cardId || ligadoPorNome
+                ? `Pagar esta conta dá baixa ${ligadoPorNome ? `em "${ligadoPorNome.name}" (mesmo nome)` : 'na fatura/carnê'} e as parcelas diminuem sozinhas. O valor não conta em dobro.`
+                : 'Use quando a conta fixa for o valor da fatura do cartão ou de um carnê (ex.: apartamento).'
+            }
+          >
+            <select id="ligada" value={cardId} onChange={(e) => setCardId(e.target.value)}>
+              <option value="">{ligadoPorNome ? `Automático: ${ligadoPorNome.name}` : 'Nenhum'}</option>
+              {cartoes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {ICONE_TIPO[c.kind]} {c.name}
+                </option>
+              ))}
+            </select>
+          </Campo>
+        )}
         <Campo id="aviso" label="Aviso no celular">
           <select id="aviso" value={aviso} onChange={(e) => setAviso(e.target.value)}>
             <option value="0">Só no dia do vencimento</option>

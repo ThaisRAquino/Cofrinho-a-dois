@@ -54,3 +54,20 @@ export function remainingAfter(p: PurchaseLike, month: string) {
   const paidUpTo = Math.max(0, Math.min(p.installments, monthDiff(p.firstMonth, month) + 1));
   return { left, lastMonth: last, remainingCents: parts.slice(paidUpTo).reduce((a, b) => a + b, 0) };
 }
+
+/**
+ * Quanto já foi pago de um parcelamento: parcelas de meses que já passaram contam como pagas;
+ * do mês atual em diante, só as que estão em fatura/carnê marcado como pago.
+ */
+export function purchaseProgress(p: PurchaseLike & { cardId?: string }, paid: Set<string> | undefined, currentMonth: string) {
+  const parts = splitInstallments(p.totalCents, p.installments);
+  let paidCount = 0;
+  let remainingCents = 0;
+  for (let i = 0; i < p.installments; i++) {
+    const m = addMonths(p.firstMonth, i);
+    const isPaid = monthDiff(m, currentMonth) > 0 || (!!paid && paid.has(`${p.cardId}:${m}`));
+    if (isPaid) paidCount++;
+    else remainingCents += parts[i];
+  }
+  return { paidCount, left: p.installments - paidCount, remainingCents };
+}

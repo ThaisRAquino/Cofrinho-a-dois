@@ -42,6 +42,7 @@ export interface Card {
   archived: boolean;
   version: number;
   usedCents: number;
+  linkedBill: string | null;
 }
 interface Invoice {
   cardId: string;
@@ -54,6 +55,7 @@ interface Invoice {
   totalCents: number;
   paidAt: string | null;
   paidAmountCents: number | null;
+  linkedBill: string | null;
   items: { purchaseId: string; description: string; category: string; number: number; of: number; amountCents: number }[];
 }
 interface Purchase {
@@ -67,6 +69,8 @@ interface Purchase {
   lastMonth: string;
   currentNumber: number | null;
   currentAmountCents: number | null;
+  currentPaid: boolean;
+  paidInstallments: number;
   monthsLeft: number;
   remainingCents: number;
   finished: boolean;
@@ -182,6 +186,7 @@ function Faturas() {
                 </>
               )}
             </p>
+            {inv.linkedBill && <p className="dica-suave">🔗 Paga junto com a conta fixa "{inv.linkedBill}". Marcar uma como paga marca a outra.</p>}
             {inv.items.length === 0 ? (
               <p className="dica-suave">Nada nesta fatura.</p>
             ) : (
@@ -244,10 +249,11 @@ function Parcelas() {
         </div>
       </section>
       <h2 className="grupo-titulo">Parcelamentos em andamento ({ativas.length})</h2>
+      <p className="dica-suave">As parcelas diminuem sozinhas quando a fatura (ou a conta fixa ligada a ela) é marcada como paga.</p>
       {ativas.length === 0 && <Vazio icone="🧩">Nenhuma compra parcelada em andamento.</Vazio>}
       <ul className="itens">
         {ativas.map((p) => {
-          const pagas = p.currentNumber ?? 0;
+          const pagas = p.paidInstallments;
           return (
             <li key={p.id}>
               <button type="button" className="item" onClick={() => setAberta(p)}>
@@ -257,13 +263,13 @@ function Parcelas() {
                 <span className="meio">
                   <b>{p.description}</b>
                   <small>
-                    {nomeCartao(p.cardId)} · {p.currentNumber ? `parcela ${p.currentNumber}/${p.installments}` : `começa em ${nomeMesCurto(p.firstMonth)}`}
+                    {nomeCartao(p.cardId)} · {p.currentNumber ? `parcela ${p.currentNumber}/${p.installments}${p.currentPaid ? ' ✓ paga' : ''}` : `começa em ${nomeMesCurto(p.firstMonth)}`}
                   </small>
                   <Barra pct={(pagas / p.installments) * 100} />
                 </span>
                 <span className="valor">
                   {brl(p.currentAmountCents ?? p.totalCents / p.installments)}
-                  <small className={p.monthsLeft === 0 ? 'verde' : ''}>{p.monthsLeft === 0 ? 'última parcela' : `faltam ${p.monthsLeft} ${p.monthsLeft === 1 ? 'mês' : 'meses'}`}</small>
+                  <small className={p.monthsLeft <= 1 ? 'verde' : ''}>{p.monthsLeft === 1 ? 'falta 1 parcela' : `faltam ${p.monthsLeft} parcelas`}</small>
                 </span>
               </button>
             </li>
@@ -297,6 +303,12 @@ function DetalheCompra({ p, cardName, onClose }: { p: Purchase; cardName: string
       <div className="detalhe-linha">
         <span>Última fatura</span>
         <span>{nomeMes(p.lastMonth)}</span>
+      </div>
+      <div className="detalhe-linha">
+        <span>Parcelas pagas</span>
+        <span>
+          {p.paidInstallments} de {p.installments} · faltam {p.monthsLeft}
+        </span>
       </div>
       <div className="detalhe-linha">
         <span>Ainda falta pagar</span>
@@ -343,6 +355,7 @@ function Cartoes() {
               <p className="dica-suave" style={{ marginTop: 0 }}>
                 {c.kind === 'carne' ? `Carnê/boleto · vence dia ${c.dueDay}` : `${c.kind === 'terceiro' ? 'Cartão de outra pessoa · ' : ''}Fecha dia ${c.closingDay} · vence dia ${c.dueDay}`}
               </p>
+              {c.linkedBill && <p className="dica-suave">🔗 Ligado à conta fixa "{c.linkedBill}"</p>}
               {c.limitCents ? (
                 <>
                   <Barra pct={(c.usedCents / c.limitCents) * 100} cor={c.usedCents > c.limitCents * 0.8 ? 'var(--erro)' : undefined} />
@@ -505,7 +518,7 @@ function FormCompra({ onClose }: { onClose: () => void }) {
     const parcelas = Number(n);
     if (!desc.trim()) return setErro('Descreva a compra.');
     if (!valor) return setErro('Informe o valor.');
-    if (!parcelas || parcelas < 1 || parcelas > 72) return setErro('Número de parcelas de 1 a 72.');
+    if (!parcelas || parcelas < 1 || parcelas > 480) return setErro('Número de parcelas de 1 a 480.');
     const body = {
       cardId: card,
       description: desc,
@@ -550,7 +563,7 @@ function FormCompra({ onClose }: { onClose: () => void }) {
             <MoneyInput id="pv" value={valor} onChange={setValor} />
           </Campo>
           <Campo id="pn" label="Nº de parcelas">
-            <input id="pn" type="number" inputMode="numeric" min={1} max={72} value={n} onChange={(e) => setN(e.target.value)} />
+            <input id="pn" type="number" inputMode="numeric" min={1} max={480} value={n} onChange={(e) => setN(e.target.value)} />
           </Campo>
         </div>
         <div className="campo">
@@ -567,7 +580,7 @@ function FormCompra({ onClose }: { onClose: () => void }) {
         </div>
         {jaComecou === 's' ? (
           <Campo id="pa" label="Qual parcela vem na fatura deste mês?" dica={`Ex.: 4 (de ${n || '10'}). O sistema calcula quantas faltam.`}>
-            <input id="pa" type="number" inputMode="numeric" min={1} max={Number(n) || 72} value={atual} onChange={(e) => setAtual(e.target.value)} />
+            <input id="pa" type="number" inputMode="numeric" min={1} max={Number(n) || 480} value={atual} onChange={(e) => setAtual(e.target.value)} />
           </Campo>
         ) : (
           <Campo id="pdt" label="Data da compra" dica="Se for depois do fechamento, vai para a fatura seguinte.">

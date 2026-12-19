@@ -110,7 +110,7 @@ describe('cartões, parcelas e gastos', () => {
     const p = await a.post('/api/purchases', { cardId: card, description: 'Geladeira', installmentCents: 25000, installments: 10, currentInstallment: 7 });
     expect(p.statusCode).toBe(201);
     const list = (await a.get('/api/purchases')).json();
-    expect(list.items[0]).toMatchObject({ currentNumber: 7, monthsLeft: 3, totalCents: 250000, remainingCents: 75000 });
+    expect(list.items[0]).toMatchObject({ currentNumber: 7, monthsLeft: 4, paidInstallments: 6, totalCents: 250000, remainingCents: 100000 });
     expect(list.map[3].ending).toBe(1);
     expect(list.map[4].totalCents).toBe(0);
     await a.post(`/api/cards/${card}/invoices/${M}/pay`, {});
@@ -118,6 +118,8 @@ describe('cartões, parcelas e gastos', () => {
     const inv = (await a.get(`/api/cards?month=${M}`)).json().invoices[0];
     expect(inv).toMatchObject({ totalCents: 25000, paidAmountCents: 25000 });
     expect(inv.paidAt).toBeTruthy();
+    // fatura paga: a parcela do mês sai do que falta
+    expect((await a.get('/api/purchases')).json().items[0]).toMatchObject({ monthsLeft: 3, remainingCents: 75000, currentPaid: true });
   });
 
   it('parcelas só no crédito; crédito exige cartão; cartão individual não aparece para o outro', async () => {
@@ -129,6 +131,45 @@ describe('cartões, parcelas e gastos', () => {
     expect((await b.post('/api/expenses', { description: 'X', amountCents: 100, paymentMethod: 'credito', cardId: card })).statusCode).toBe(404);
     await a.post('/api/expenses', { description: 'Livro', amountCents: 100, paymentMethod: 'credito', cardId: card, shared: true });
     expect((await b.get(`/api/expenses?month=${M}`)).json().items).toHaveLength(0); // segue o cartão (individual)
+  });
+});
+
+describe('conta fixa ligada ao cartão ou carnê', () => {
+  it('pagar a conta dá baixa na fatura e nas parcelas (e vice-versa), sem contar em dobro', async () => {
+    const { a, b } = await createCouple(ctx);
+    const card = (await a.post('/api/cards', { name: 'Nubank', closingDay: 31, dueDay: 10, shared: true })).json().id;
+    await a.post('/api/purchases', { cardId: card, description: 'Celular', installmentCents: 10000, installments: 5, currentInstallment: 5 });
+    const bill = (await a.post('/api/bills', { name: 'nubank', amountCents: 80000, dueDay: 10, shared: true, startMonth: M })).json().id; // mesmo nome: liga sozinho
+    let d = (await a.get(`/api/dashboard?month=${M}`)).json();
+    expect(d.outCents).toBe(80000); // só a conta; a fatura não soma de novo
+    expect(d.invoices[0].inBills).toBe(true);
+    expect((await a.get(`/api/cards?month=${M}`)).json().cards[0].linkedBill).toBe('nubank');
+
+    await (ctx.app.deps.pusher as any).sent.splice(0);
+    await a.post('/api/push/subscribe', { endpoint: 'https://push.example.com/ana', keys: { p256dh: 'BPa1chave-publica-de-teste', auth: 'auth-segredo-1' } });
+    await b.post(`/api/bills/${bill}/months/${M}/pay`, {});
+    const inv = (await a.get(`/api/cards?month=${M}`)).json().invoices[0];
+    expect(inv.paidAt).toBeTruthy();
+    expect((await a.get('/api/purchases')).json().items[0]).toMatchObject({ monthsLeft: 0, finished: true });
+    await new Promise((r) => setTimeout(r, 200));
+    expect((ctx.app.deps.pusher as any).sent.map((x: any) => x.msg.title).join('|')).toContain('Celular: parcelas quitadas');
+
+    // desfazer na fatura desfaz a conta
+    await a.post(`/api/cards/${card}/invoices/${M}/unpay`);
+    expect((await a.get(`/api/bills?month=${M}`)).json().items[0].month.paidAt).toBeNull();
+    // pagar na fatura paga a conta
+    await a.post(`/api/cards/${card}/invoices/${M}/pay`, {});
+    expect((await b.get(`/api/bills?month=${M}`)).json().items[0].month.status).toBe('paga');
+  });
+
+  it('carnê com nome diferente: liga escolhendo o cartão na conta', async () => {
+    const { a } = await createCouple(ctx);
+    const carne = (await a.post('/api/cards', { name: 'Financiamento', kind: 'carne', dueDay: 5 })).json().id;
+    const pr = await a.post('/api/purchases', { cardId: carne, description: 'Apartamento', installmentCents: 150000, installments: 120, currentInstallment: 30 });
+    const bill = (await a.post('/api/bills', { name: 'Parcela do apê', amountCents: 150000, dueDay: 5, startMonth: M, cardId: carne })).json().id;
+    await a.post(`/api/bills/${bill}/months/${M}/pay`, {});
+    expect((await a.get('/api/purchases')).json().items[0]).toMatchObject({ monthsLeft: 90, paidInstallments: 30 });
+    expect((await a.get(`/api/dashboard?month=${M}`)).json().outCents).toBe(150000);
   });
 });
 

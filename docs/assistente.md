@@ -33,6 +33,8 @@ Crie em **Perfil > Assistente** (pede a senha; a chave aparece uma vez). Guarde 
 ```
 Opcionais: `endMonth` (último mês), `paymentMethod` (`pix`, `boleto`, `debito`, `debito_automatico`, `credito`, `dinheiro`, `transferencia`), `remindDaysBefore` (0–15).
 
+Conta que paga uma fatura ou carnê: use o **mesmo nome** do cartão/carnê (liga sozinho) ou mande `"cardId":"<id do cartão>"`. Pagar a conta dá baixa na fatura do mês e as parcelas diminuem sozinhas; não conta em dobro.
+
 **Cartão, carnê ou cartão de outra pessoa** `POST /api/cards`
 ```json
 {"name":"Nubank","kind":"cartao","owner":"eu","closingDay":3,"dueDay":10,"limitCents":500000}

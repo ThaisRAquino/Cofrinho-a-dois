@@ -4,7 +4,8 @@ import { requireUser } from '../auth/sessions';
 import { brl } from '../lib/money';
 import { MONTH_RE, addMonths, spMonth, spToday } from '../lib/time';
 import { ensureMonths, statusOf, visibleBills } from './bills';
-import { invoicesFor, purchaseView, visiblePurchases } from './cards';
+import { invoicesFor, paidInvoiceSet, purchaseView, visiblePurchases } from './cards';
+import { isLinked } from '../lib/links';
 import { monthRange, visibleExpenses } from './expenses';
 import { visibleIncomes } from './incomes';
 import { goalSummaries, visibleGoals } from './goals';
@@ -58,9 +59,14 @@ export async function dashboardRoutes(app: FastifyInstance) {
 
     // Cartões: fatura do mês
     const { cards, purchases } = await visiblePurchases(db, user);
-    const invoices = (await invoicesFor(db, cards, purchases, m)).filter((i) => i.totalCents > 0);
-    const invoiceTotal = invoices.reduce((s, i) => s + i.totalCents, 0);
-    const invoicePaid = invoices.filter((i) => i.paidAt).reduce((s, i) => s + i.totalCents, 0);
+    // Cartão/carnê ligado a uma conta fixa já entra pela conta: não soma de novo.
+    const activeBills = allBills.filter((b) => !b.archivedAt);
+    const linked = (cardId: string) => activeBills.some((b) => isLinked(b, cards.find((c) => c.id === cardId)!));
+    const invoices = (await invoicesFor(db, cards, purchases, m)).filter((i) => i.totalCents > 0).map((i) => ({ ...i, inBills: linked(i.cardId) }));
+    const counted = invoices.filter((i) => !i.inBills);
+    const invoiceTotal = counted.reduce((s, i) => s + i.totalCents, 0);
+    const invoicePaid = counted.filter((i) => i.paidAt).reduce((s, i) => s + i.totalCents, 0);
+    const paidSet = await paidInvoiceSet(db, cards.map((c) => c.id));
 
     // Gastos fora do cartão (crédito conta só pela fatura, nunca em dobro)
     const [from, to] = monthRange(m);
@@ -82,9 +88,9 @@ export async function dashboardRoutes(app: FastifyInstance) {
 
     // Parcelas que terminam este mês ou no próximo
     const endingSoon = purchases
-      .map((p) => ({ ...purchaseView(p, m), cardName: cards.find((c) => c.id === p.cardId)?.name ?? '' }))
+      .map((p) => ({ ...purchaseView(p, m, paidSet), cardName: cards.find((c) => c.id === p.cardId)?.name ?? '' }))
       .filter((p) => !p.finished && p.installments > 1 && (p.lastMonth === m || p.lastMonth === addMonths(m, 1)))
-      .map((p) => ({ id: p.id, description: p.description, cardName: p.cardName, lastMonth: p.lastMonth, currentNumber: p.currentNumber, installments: p.installments, amountCents: p.currentAmountCents }));
+      .map((p) => ({ id: p.id, description: p.description, cardName: p.cardName, lastMonth: p.lastMonth, currentNumber: p.currentNumber, installments: p.installments, amountCents: p.currentAmountCents, monthsLeft: p.monthsLeft }));
     const activeInstallments = purchases.filter((p) => p.installments > 1 && purchaseView(p, m).currentNumber !== null).length;
 
     // Metas
@@ -108,7 +114,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
       paidCents: bills.paidCents + invoicePaid + outsideCents,
       pendingCents: bills.pendingCents + (invoiceTotal - invoicePaid),
       bills,
-      invoices: invoices.map((i) => ({ cardId: i.cardId, cardName: i.cardName, totalCents: i.totalCents, dueDate: i.dueDate, paidAt: i.paidAt })),
+      invoices: invoices.map((i) => ({ cardId: i.cardId, cardName: i.cardName, totalCents: i.totalCents, dueDate: i.dueDate, paidAt: i.paidAt, inBills: i.inBills })),
       invoiceTotalCents: invoiceTotal,
       expensesOutsideCardCents: outsideCents,
       expensesTotalCents: exps.reduce((s, e) => s + e.amountCents, 0),

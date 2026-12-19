@@ -258,6 +258,8 @@ export const bills = pgTable(
     paymentMethod: text('payment_method').notNull().default('boleto'),
     shared: boolean().notNull().default(false),
     remindDaysBefore: integer('remind_days_before').notNull().default(2),
+    /** Esta conta é a fatura/carnê de um cartão: pagar um dá baixa no outro e o valor não conta em dobro. */
+    cardId: uuid('card_id'),
     startMonth: text('start_month').notNull(), // AAAA-MM
     endMonth: text('end_month'), // AAAA-MM (opcional)
     notes: text(),

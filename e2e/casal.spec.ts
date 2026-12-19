@@ -171,8 +171,22 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await a.getByRole('button', { name: 'Lançar compra' }).click();
   await expect(a.getByText('Compra parcelada lançada.')).toBeVisible();
   await a.getByRole('tab', { name: 'Parcelas' }).click();
-  await expect(a.getByText('faltam 2 meses')).toBeVisible();
-  await expect(a.getByText('faltam 7 meses')).toBeVisible();
+  await expect(a.locator('.item', { hasText: 'Geladeira' }).getByText('faltam 3 parcelas')).toBeVisible();
+  await expect(a.locator('.item', { hasText: 'Armário' }).getByText('faltam 8 parcelas')).toBeVisible();
+  // Conta fixa com o mesmo nome do carnê: pagar a conta dá baixa na parcela
+  await a.goto('/contas');
+  await a.getByRole('button', { name: '+ Nova conta' }).click();
+  await a.getByLabel('Nome da conta').fill('Carnê do armário');
+  await a.getByLabel('Valor').fill('180');
+  await a.getByLabel('Vence todo dia').fill('15');
+  await expect(a.getByText('Pagar esta conta dá baixa em "Carnê do armário"')).toBeVisible();
+  await a.getByRole('button', { name: 'Cadastrar conta' }).click();
+  await a.getByRole('button', { name: /Carnê do armário/ }).click();
+  await a.getByRole('button', { name: '✓ Marcar como paga' }).click();
+  await expect(a.getByText('Conta marcada como paga.')).toBeVisible();
+  await a.getByRole('button', { name: 'Fechar' }).click();
+  await a.goto('/parcelas?aba=parcelas');
+  await expect(a.locator('.item', { hasText: 'Armário' }).getByText('faltam 7 parcelas')).toBeVisible();
   await shot(a, '16-parcelas');
 
   // Meta com quadradinhos; Bruninho marca um e Ana vê

@@ -6,7 +6,8 @@ import { notifyPartner } from '../lib/push';
 import { brl } from '../lib/money';
 import { z } from 'zod';
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
-import { attachments, billMonths, bills } from '../db/schema';
+import { attachments, billMonths, bills, cards } from '../db/schema';
+import { notifyFinishedParcels, syncInvoiceFromBill } from '../lib/links';
 import type { Db } from '../db/client';
 import { requireUser, type SessionUser } from '../auth/sessions';
 import { badRequest, conflict, notFound } from '../errors';
@@ -31,6 +32,8 @@ const billInput = z.object({
   startMonth: month.optional(),
   endMonth: month.nullable().optional(),
   notes: z.string().trim().max(300).nullable().optional(),
+  /** Esta conta paga a fatura/carnê deste cartão (ligação). */
+  cardId: z.uuid('cardId: cartão inválido.').nullable().optional(),
 });
 
 /** A conta vale para este mês? (começou, não terminou e não foi arquivada antes) */
@@ -83,6 +86,7 @@ function view(b: Bill, bm: BillMonth | undefined, files: (typeof attachments.$in
     dueDay: b.dueDay,
     defaultAmountCents: b.amountCents,
     remindDaysBefore: b.remindDaysBefore,
+    cardId: b.cardId,
     startMonth: b.startMonth,
     endMonth: b.endMonth,
     notes: b.notes,
@@ -107,7 +111,10 @@ function view(b: Bill, bm: BillMonth | undefined, files: (typeof attachments.$in
 
 export async function billRoutes(app: FastifyInstance) {
   const { db, hub } = app.deps;
-  const changed = (user: SessionUser) => hub.publish(user.coupleId, { type: 'bills.changed', by: user.id });
+  const changed = (user: SessionUser) => {
+    hub.publish(user.coupleId, { type: 'bills.changed', by: user.id });
+    hub.publish(user.coupleId, { type: 'cards.changed', by: user.id }); // conta ligada a cartão/carnê
+  };
 
   async function load(user: SessionUser, id: string) {
     if (!z.uuid().safeParse(id).success) throw notFound('Conta não encontrada.');
@@ -146,6 +153,14 @@ export async function billRoutes(app: FastifyInstance) {
     };
   });
 
+  /** Cartão ligado precisa ser do casal e visível para quem liga. */
+  async function checkCard(user: SessionUser, cardId: string | null | undefined) {
+    if (!cardId) return null;
+    const [c] = await db.select().from(cards).where(eq(cards.id, cardId));
+    if (!canSee(c, user)) throw badRequest('cardId: cartão não encontrado.');
+    return cardId;
+  }
+
   /** Cadastra uma conta. Pelo assistente: aceita o formato dele e não duplica conta igual. */
   async function createBill(req: FastifyRequest, raw: unknown) {
     const user = requireUser(req);
@@ -179,6 +194,7 @@ export async function billRoutes(app: FastifyInstance) {
         startMonth: start,
         endMonth: body.endMonth ?? null,
         notes: body.notes ?? null,
+        cardId: await checkCard(user, body.cardId),
       })
       .returning();
     await logActivity(db, user.coupleId, actorOf(req), 'bill.created', 'bill', b.id, { name: b.name, amountCents: b.amountCents }, onlyFor(b));
@@ -227,6 +243,7 @@ export async function billRoutes(app: FastifyInstance) {
         ...(body.remindDaysBefore !== undefined && { remindDaysBefore: body.remindDaysBefore }),
         ...(body.endMonth !== undefined && { endMonth: body.endMonth }),
         ...(body.notes !== undefined && { notes: body.notes }),
+        ...(body.cardId !== undefined && { cardId: await checkCard(user, body.cardId) }),
         version: body.version + 1,
         updatedAt: new Date(),
       })
@@ -324,6 +341,9 @@ export async function billRoutes(app: FastifyInstance) {
       .where(and(eq(billMonths.id, bm.id), isNull(billMonths.paidAt)))
       .returning();
     if (u) {
+      // Ligada a cartão/carnê: a fatura do mês fica paga junto (as parcelas diminuem sozinhas).
+      const card = await syncInvoiceFromBill(db, b, bm.month, { paidAt, paidBy: user.id, amountCents: u.paidAmountCents ?? u.amountCents });
+      if (card) void notifyFinishedParcels(db, app.deps.pusher, card, bm.month, (e) => app.log.error(e));
       await logActivity(db, user.coupleId, actorOf(req), 'bill.paid', 'bill', b.id, { name: b.name, month: bm.month, amountCents: u.paidAmountCents }, onlyFor(b));
       changed(user);
       // Conta do casal: a outra pessoa recebe aviso no celular.
@@ -343,6 +363,7 @@ export async function billRoutes(app: FastifyInstance) {
     const user = requireUser(req);
     const { b, bm } = await loadMonth(user, req.params.id, req.params.month);
     if (!bm.paidAt) return { ok: true };
+    await syncInvoiceFromBill(db, b, bm.month, null);
     await db
       .update(billMonths)
       .set({ paidAt: null, paidBy: null, paidAmountCents: null, version: bm.version + 1, updatedAt: new Date() })

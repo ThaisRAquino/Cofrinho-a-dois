@@ -1,6 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { importList, importSummary, itemError } from '../lib/importing';
 import { normCard, normPurchase, resolveOwner, sameText } from '../lib/assistantInput';
+import { isLinked, notifyFinishedParcels, syncBillsFromInvoice } from '../lib/links';
+import { ensureMonths, visibleBills } from './bills';
 import { notifyPartner } from '../lib/push';
 import { brl } from '../lib/money';
 import { z } from 'zod';
@@ -12,8 +14,8 @@ import { actorOf } from '../auth/apiKeys';
 import { AppError, badRequest, conflict, notFound } from '../errors';
 import { logActivity } from '../lib/activity';
 import { assertOwner, assertVisible, canSee, CATEGORIAS, onlyFor, patchOf } from '../lib/items';
-import { invoiceMonthFor, parcelIn, remainingAfter } from '../lib/finance';
-import { addMonths, DATE_RE, dueDateIn, MONTH_RE, spMonth, spToday } from '../lib/time';
+import { invoiceMonthFor, parcelIn, purchaseProgress } from '../lib/finance';
+import { addMonths, DATE_RE, dueDateIn, MONTH_RE, monthDiff, spMonth, spToday } from '../lib/time';
 
 type Card = typeof cards.$inferSelect;
 type Purchase = typeof purchases.$inferSelect;
@@ -94,9 +96,17 @@ export async function invoicesFor(db: Db, cardList: Card[], ps: Purchase[], mont
     .filter((i) => i.totalCents > 0 || !i.archived);
 }
 
-export function purchaseView(p: Purchase, month = spMonth()) {
-  const r = remainingAfter(p, month);
+/** Faturas/parcelas de carnê já pagas: conjunto "cartão:mês". */
+export async function paidInvoiceSet(db: Db, cardIds: string[]) {
+  if (!cardIds.length) return new Set<string>();
+  const rows = await db.select().from(cardInvoices).where(inArray(cardInvoices.cardId, cardIds));
+  return new Set(rows.filter((r) => r.paidAt).map((r) => `${r.cardId}:${r.month}`));
+}
+
+export function purchaseView(p: Purchase, month = spMonth(), paid?: Set<string>) {
+  const last = addMonths(p.firstMonth, p.installments - 1);
   const cur = parcelIn(p, month);
+  const prog = purchaseProgress(p, paid, spMonth());
   return {
     id: p.id,
     cardId: p.cardId,
@@ -106,13 +116,15 @@ export function purchaseView(p: Purchase, month = spMonth()) {
     totalCents: p.totalCents,
     installments: p.installments,
     firstMonth: p.firstMonth,
-    lastMonth: r.lastMonth,
+    lastMonth: last,
     purchaseDate: p.purchaseDate,
     currentNumber: cur?.number ?? null,
     currentAmountCents: cur?.amountCents ?? null,
-    monthsLeft: r.left, // depois deste mês
-    remainingCents: r.remainingCents,
-    finished: addMonths(r.lastMonth, 0) < month,
+    currentPaid: !!cur && (monthDiff(month, spMonth()) > 0 || !!paid?.has(`${p.cardId}:${month}`)),
+    paidInstallments: prog.paidCount,
+    monthsLeft: prog.left, // parcelas que ainda faltam pagar
+    remainingCents: prog.remainingCents,
+    finished: prog.left === 0,
     version: p.version,
   };
 }
@@ -139,10 +151,14 @@ export async function cardRoutes(app: FastifyInstance) {
     const q = z.object({ month: z.string().regex(MONTH_RE).optional() }).parse(req.query);
     const m = q.month ?? spMonth();
     const { cards: list, purchases: ps } = await visiblePurchases(db, user);
-    const invoices = await invoicesFor(db, list, ps, m);
+    const paid = await paidInvoiceSet(db, list.map((c) => c.id));
+    const myBills = (await visibleBills(db, user)).filter((b) => !b.archivedAt);
+    const linkedName = (c: Card) => myBills.find((b) => isLinked(b, c))?.name ?? null;
+    const invoices = (await invoicesFor(db, list, ps, m)).map((i) => ({ ...i, linkedBill: linkedName(list.find((c) => c.id === i.cardId)!) }));
     return {
       month: m,
       cards: list.map((c) => ({
+        linkedBill: linkedName(c),
         id: c.id,
         name: c.name,
         kind: c.kind,
@@ -155,7 +171,7 @@ export async function cardRoutes(app: FastifyInstance) {
         archived: !!c.archivedAt,
         version: c.version,
         // Limite comprometido: tudo que ainda falta pagar, desta fatura em diante.
-        usedCents: ps.filter((p) => p.cardId === c.id).reduce((s, p) => s + remainingAfter(p, addMonths(m, -1)).remainingCents, 0),
+        usedCents: ps.filter((p) => p.cardId === c.id).reduce((s, p) => s + purchaseProgress(p, paid, spMonth()).remainingCents, 0),
       })),
       invoices,
       totalCents: invoices.reduce((s, i) => s + i.totalCents, 0),
@@ -264,6 +280,10 @@ export async function cardRoutes(app: FastifyInstance) {
       .onConflictDoUpdate({ target: [cardInvoices.cardId, cardInvoices.month], set: values, setWhere: isNull(cardInvoices.paidAt) })
       .returning();
     if (rows.length) {
+      // Conta fixa ligada (ex.: "Nubank" em Contas do mês) fica paga junto.
+      await syncBillsFromInvoice(db, c, req.params.month, { paidAt: values.paidAt, paidBy: user.id, amountCents: values.paidAmountCents }, (l, m) => ensureMonths(db, l, m));
+      hub.publish(user.coupleId, { type: 'bills.changed', by: user.id });
+      void notifyFinishedParcels(db, app.deps.pusher, c, req.params.month, (e) => app.log.error(e));
       await logActivity(db, user.coupleId, actorOf(req), 'invoice.paid', 'card', c.id, { name: c.name, month: req.params.month, amountCents: values.paidAmountCents }, onlyFor(c));
       changed(user);
       if (c.shared) {
@@ -285,6 +305,8 @@ export async function cardRoutes(app: FastifyInstance) {
       .update(cardInvoices)
       .set({ paidAt: null, paidBy: null, paidAmountCents: null })
       .where(and(eq(cardInvoices.cardId, c.id), eq(cardInvoices.month, req.params.month)));
+    await syncBillsFromInvoice(db, c, req.params.month, null, (l, m) => ensureMonths(db, l, m));
+    hub.publish(user.coupleId, { type: 'bills.changed', by: user.id });
     await logActivity(db, user.coupleId, actorOf(req), 'invoice.unpaid', 'card', c.id, { name: c.name, month: req.params.month }, onlyFor(c));
     changed(user);
     return { ok: true };
@@ -296,7 +318,8 @@ export async function cardRoutes(app: FastifyInstance) {
     const q = z.object({ month: z.string().regex(MONTH_RE, 'month: use AAAA-MM.').optional() }).parse(req.query);
     const m = q.month ?? spMonth();
     const { cards: list, purchases: ps } = await visiblePurchases(db, user);
-    const items = ps.map((p) => purchaseView(p, m)).sort((a, b) => a.lastMonth.localeCompare(b.lastMonth));
+    const paid = await paidInvoiceSet(db, list.map((c) => c.id));
+    const items = ps.map((p) => purchaseView(p, m, paid)).sort((a, b) => a.lastMonth.localeCompare(b.lastMonth));
     const map = Array.from({ length: 12 }, (_, i) => {
       const mm = addMonths(m, i);
       const perCard = list.map((c) => ({
@@ -313,7 +336,7 @@ export async function cardRoutes(app: FastifyInstance) {
     description: z.string().trim().min(1, 'Descreva a compra.').max(80, 'Até 80 letras.'),
     totalCents: cents.optional(),
     installmentCents: cents.optional(),
-    installments: z.number().int().min(1).max(72, 'No máximo 72 parcelas.'),
+    installments: z.number().int().min(1).max(480, 'No máximo 480 parcelas.'),
     category: z.enum(CATEGORIAS).default('outros'),
     purchaseDate: z.string().regex(DATE_RE, 'Data inválida.').optional(),
     /** Para compras antigas: qual parcela cai na fatura deste mês (ex.: 4 de 10). */
@@ -401,7 +424,7 @@ export async function cardRoutes(app: FastifyInstance) {
       .object({
         description: z.string().trim().min(1).max(80).optional(),
         totalCents: cents.optional(),
-        installments: z.number().int().min(1).max(72).optional(),
+        installments: z.number().int().min(1).max(480).optional(),
         category: z.enum(CATEGORIAS).optional(),
         firstMonth: z.string().regex(MONTH_RE).optional(),
         version: z.number().int(),

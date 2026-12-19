@@ -23,12 +23,12 @@ interface Dashboard {
     overdue: { id: string; name: string; amountCents: number; dueDate: string }[];
     next: { id: string; name: string; amountCents: number; dueDate: string; status: string }[];
   };
-  invoices: { cardId: string; cardName: string; totalCents: number; dueDate: string; paidAt: string | null }[];
+  invoices: { cardId: string; cardName: string; totalCents: number; dueDate: string; paidAt: string | null; inBills: boolean }[];
   invoiceTotalCents: number;
   expensesOutsideCardCents: number;
   expensesTotalCents: number;
   topExpenses: { id: string; description: string; amountCents: number; date: string; category: string }[];
-  endingSoon: { id: string; description: string; cardName: string; lastMonth: string; currentNumber: number | null; installments: number; amountCents: number | null }[];
+  endingSoon: { id: string; description: string; cardName: string; lastMonth: string; currentNumber: number | null; installments: number; amountCents: number | null; monthsLeft: number }[];
   activeInstallments: number;
   goals: { id: string; name: string; emoji: string; targetCents: number; savedCents: number; percent: number }[];
   message: { tone: 'alerta' | 'atencao' | 'neutro' | 'positivo'; text: string };
@@ -96,7 +96,8 @@ export function Home() {
               </p>
             )}
             <p className="dica-suave" style={{ marginBottom: 0 }}>
-              Saídas = contas do mês {brl(d.bills.totalCents)} + faturas {brl(d.invoiceTotalCents)} + gastos fora do cartão {brl(d.expensesOutsideCardCents)}.
+              Saídas = contas do mês {brl(d.bills.totalCents)}
+              {d.invoiceTotalCents > 0 && ` + faturas fora das contas ${brl(d.invoiceTotalCents)}`} + gastos fora do cartão {brl(d.expensesOutsideCardCents)}.
             </p>
           </section>
 
@@ -148,10 +149,10 @@ export function Home() {
                 </ul>
               </>
             )}
-            {d.invoices.filter((i) => !i.paidAt).length > 0 && (
+            {d.invoices.filter((i) => !i.paidAt && !i.inBills).length > 0 && (
               <ul className="lista">
                 {d.invoices
-                  .filter((i) => !i.paidAt)
+                  .filter((i) => !i.paidAt && !i.inBills)
                   .map((i) => (
                     <li key={i.cardId}>
                       <Link to="/parcelas" style={{ flex: 1 }}>
