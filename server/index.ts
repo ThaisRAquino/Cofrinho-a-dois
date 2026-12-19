@@ -4,7 +4,7 @@ import { createDb } from './db/client';
 import { runMigrations } from './db/migrate';
 import { buildApp } from './app';
 import { brevoMailer, memoryMailer } from './lib/email';
-import { mainStorage, backupStorage } from './storages';
+import { mainStorage, backupStorage, missingBackupVars } from './storages';
 import { startBackupScheduler } from './backup/scheduler';
 
 const env = loadEnv();
@@ -31,7 +31,7 @@ const app = await buildApp({
 
 const stopBackups = backups
   ? startBackupScheduler({ env, db, storage, backups, mailer, log: app.log })
-  : (app.log.warn(`Backup desligado. Variáveis vazias: ${(['BACKUP_BUCKET', 'BACKUP_ENDPOINT', 'BACKUP_ACCESS_KEY_ID', 'BACKUP_SECRET_ACCESS_KEY'] as const).filter((k) => !env[k]).join(', ') || 'nenhuma'}`), () => {});
+  : (app.log.warn(`Backup desligado. Variáveis vazias: ${missingBackupVars(env).join(', ') || 'nenhuma'}`), () => {});
 
 await app.listen({ port: env.PORT, host: '0.0.0.0' });
 

@@ -16,8 +16,15 @@ export function mainStorage(env: Env): Storage {
   return localStorage(join(process.cwd(), '.data', 'uploads'));
 }
 
+export const BACKUP_REQUIRED = ['BACKUP_BUCKET', 'BACKUP_ENDPOINT', 'BACKUP_ACCESS_KEY_ID', 'BACKUP_SECRET_ACCESS_KEY'] as const;
+
+export function missingBackupVars(env: Env): string[] {
+  return BACKUP_REQUIRED.filter((k) => !env[k]);
+}
+
 export function backupStorage(env: Env): Storage | null {
-  if (env.BACKUP_BUCKET) {
+  // Em produção só liga com as 4 variáveis preenchidas (sem endpoint o S3 tentaria a Amazon).
+  if (env.BACKUP_BUCKET && (env.NODE_ENV !== 'production' || missingBackupVars(env).length === 0)) {
     return s3Storage({
       endpoint: env.BACKUP_ENDPOINT,
       region: env.BACKUP_REGION,

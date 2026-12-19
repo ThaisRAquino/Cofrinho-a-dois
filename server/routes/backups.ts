@@ -1,3 +1,4 @@
+import { missingBackupVars } from '../storages';
 import type { FastifyInstance } from 'fastify';
 import { and, desc, eq } from 'drizzle-orm';
 import { activityLog, backups as backupsTable } from '../db/schema';
@@ -38,11 +39,7 @@ export async function backupRoutes(app: FastifyInstance) {
     return {
       enabled: !!app.deps.backups,
       // Só os NOMES das variáveis vazias (nunca os valores), para ajudar a configurar.
-      missing: app.deps.backups
-        ? []
-        : (['BACKUP_BUCKET', 'BACKUP_ENDPOINT', 'BACKUP_ACCESS_KEY_ID', 'BACKUP_SECRET_ACCESS_KEY'] as const).filter(
-            (k) => !env[k],
-          ),
+      missing: app.deps.backups ? [] : missingBackupVars(env),
       hour: env.BACKUP_HOUR,
       last: view(last) ?? null,
       lastOk: view(lastOk) ?? null,
