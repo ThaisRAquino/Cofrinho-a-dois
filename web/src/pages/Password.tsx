@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
+import { Footer } from '../components/Footer';
 import { ApiError, post } from '../api';
 import { Brand } from './Login';
 
@@ -46,6 +47,7 @@ export function Forgot() {
           <Link to="/entrar">Voltar para o login</Link>
         </div>
       </form>
+      <Footer />
     </div>
   );
 }
@@ -85,6 +87,7 @@ export function ResetPassword() {
           {busy ? 'Salvando...' : 'Salvar senha e entrar'}
         </button>
       </form>
+      <Footer />
     </div>
   );
 }

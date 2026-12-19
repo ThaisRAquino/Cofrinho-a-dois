@@ -1,11 +1,28 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { useOnline, useRealtime } from '../hooks';
 import { useEffect, useState } from 'react';
+import { Footer } from './Footer';
+import { get } from '../api';
 
 export function Layout() {
   const online = useOnline();
   const live = useRealtime(true);
   const [toast, setToast] = useState<string | null>(null);
+
+  // Enquanto a pessoa está mexendo no app, avisa o servidor (senão ele bloqueia depois de alguns minutos parado).
+  useEffect(() => {
+    let last = Date.now();
+    const mark = () => (last = Date.now());
+    const evs = ['pointerdown', 'keydown', 'scroll', 'touchstart'];
+    evs.forEach((e) => window.addEventListener(e, mark, { passive: true }));
+    const t = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && Date.now() - last < 60_000) get('/api/auth/ping').catch(() => {});
+    }, 60_000);
+    return () => {
+      evs.forEach((e) => window.removeEventListener(e, mark));
+      clearInterval(t);
+    };
+  }, []);
 
   // Avisos gentis vindos de outras telas (ex.: "salvo!")
   useEffect(() => {
@@ -24,6 +41,7 @@ export function Layout() {
       {!online && <div className="faixa-offline" role="status">Sem internet. O que você fizer será enviado quando a conexão voltar.</div>}
       <main className="app">
         <Outlet context={{ live }} />
+        <Footer />
       </main>
       <nav className="navegacao" aria-label="Menu principal">
         <NavLink to="/" end className={({ isActive }) => (isActive ? 'ativo' : '')}>

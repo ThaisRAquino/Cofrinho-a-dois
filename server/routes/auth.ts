@@ -14,6 +14,15 @@ import {
 import { hashToken, newToken, safeEqual } from '../lib/tokens';
 import { AppError, badRequest, conflict, forbidden } from '../errors';
 import { logActivity } from '../lib/activity';
+import { securityAlert } from '../lib/push';
+import { TERMS_VERSION } from '../lib/terms';
+
+function aparelho(ua?: string) {
+  const u = ua ?? '';
+  const so = /iPhone|iPad/.test(u) ? 'iPhone/iPad' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'Windows' : /Mac/.test(u) ? 'Mac' : 'outro aparelho';
+  const nav = /Edg\//.test(u) ? 'Edge' : /Chrome\//.test(u) ? 'Chrome' : /Firefox\//.test(u) ? 'Firefox' : /Safari\//.test(u) ? 'Safari' : 'navegador';
+  return `${nav} no ${so}`;
+}
 import { selfUser, publicUser } from '../lib/view';
 import { escapeHtml, layout } from '../lib/email';
 
@@ -76,7 +85,12 @@ export async function findValidInvite(app: FastifyInstance, token: string) {
 }
 
 export async function authRoutes(app: FastifyInstance) {
-  const { db, env, mailer, hub } = app.deps;
+  const { db, env, mailer, hub, pusher } = app.deps;
+  /** Aviso de segurança no celular + e-mail, sem atrasar a resposta. */
+  const alert = (userId: string, kind: string, ref: string, title: string, body: string) => {
+    void securityAlert({ db, pusher, mailer, appUrl: env.APP_URL, log: (e) => app.log.error(e, 'falha no aviso de segurança') }, userId, kind, ref, title, body);
+  };
+  const quando = () => new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
   const secure = env.NODE_ENV === 'production';
   const authLimit = { config: { rateLimit: { max: env.NODE_ENV === 'test' ? 10_000 : 10, timeWindow: '1 minute' } } };
 
@@ -93,6 +107,7 @@ export async function authRoutes(app: FastifyInstance) {
         displayName,
         setupCode: z.string().optional(),
         inviteToken: z.string().optional(),
+        acceptTerms: z.literal(true, { error: 'Para criar a conta, aceite os Termos de uso e a Política de privacidade.' }),
       })
       .parse(req.body);
 
@@ -114,6 +129,8 @@ export async function authRoutes(app: FastifyInstance) {
             passwordHash,
             displayName: body.displayName,
             color: DEFAULT_COLORS.second,
+            termsVersion: TERMS_VERSION,
+            termsAcceptedAt: new Date(),
             coupleId: invite.coupleId,
           })
           .returning();
@@ -139,6 +156,8 @@ export async function authRoutes(app: FastifyInstance) {
           passwordHash,
           displayName: body.displayName,
           color: DEFAULT_COLORS.first,
+          termsVersion: TERMS_VERSION,
+          termsAcceptedAt: new Date(),
           coupleId: couple.id,
         })
         .returning();
@@ -164,8 +183,9 @@ export async function authRoutes(app: FastifyInstance) {
       throw new AppError(401, 'bad_credentials', 'E-mail ou senha incorretos.');
     }
     failures.delete(body.email);
-    const { token } = await createSession(db, user.id, req.headers['user-agent']);
+    const { token, session } = await createSession(db, user.id, req.headers['user-agent']);
     setSessionCookie(reply, token, secure);
+    alert(user.id, 'security.login', session.id, 'Novo acesso à sua conta', `Alguém entrou na sua conta em ${quando()} (${aparelho(req.headers['user-agent'])}).`);
     return { user: selfUser(user) };
   });
 
@@ -236,6 +256,7 @@ export async function authRoutes(app: FastifyInstance) {
       .returning();
     await revokeAllSessions(db, user.id);
     await logActivity(db, user.coupleId, { userId: user.id, kind: 'user' }, 'password.reset', 'user', user.id);
+    alert(user.id, 'security.password_reset', reset.id, 'Sua senha foi redefinida', `A senha da sua conta foi trocada pelo link de recuperação em ${quando()}.`);
     const { token } = await createSession(db, user.id, req.headers['user-agent']);
     setSessionCookie(reply, token, secure);
     return { user: selfUser(user) };
@@ -250,6 +271,7 @@ export async function authRoutes(app: FastifyInstance) {
     await db.update(users).set({ passwordHash: await hashPassword(body.password), updatedAt: new Date() }).where(eq(users.id, user.id));
     await revokeAllSessions(db, user.id, req.sessionId ?? undefined);
     await logActivity(db, user.coupleId, { userId: user.id, kind: 'user' }, 'password.changed', 'user', user.id);
+    alert(user.id, 'security.password_changed', String(Date.now()), 'Sua senha foi trocada', `A senha da sua conta foi trocada em ${quando()}. Os outros aparelhos foram desconectados.`);
     return { ok: true };
   });
 

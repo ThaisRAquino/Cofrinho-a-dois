@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Footer } from '../components/Footer';
 import { ApiError, get, post } from '../api';
 import { useMe } from '../hooks';
 import { Loading } from '../components/Layout';
@@ -18,6 +19,7 @@ export function Invite() {
   const [form, setForm] = useState({ displayName: '', email: '', password: '' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [aceite, setAceite] = useState(false);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
 
   if (info.isLoading || me.isLoading) return <Loading />;
@@ -70,7 +72,7 @@ export function Invite() {
   return (
     <div className="tela-login">
       <Brand subtitle={titulo} />
-      <form className="cartao" onSubmit={(e: FormEvent) => (e.preventDefault(), run(() => post('/api/auth/register', { ...form, inviteToken: token })))} noValidate>
+      <form className="cartao" onSubmit={(e: FormEvent) => (e.preventDefault(), run(() => post('/api/auth/register', { ...form, inviteToken: token, acceptTerms: aceite })))} noValidate>
         {error && (
           <div className="alerta erro" role="alert">
             {error}
@@ -89,7 +91,14 @@ export function Invite() {
           <input id="senha" type="password" autoComplete="new-password" value={form.password} onChange={set('password')} />
           <span className="dica">Pelo menos 10 caracteres.</span>
         </div>
-        <button className="botao" disabled={busy}>
+        <label className="aceite">
+          <input type="checkbox" checked={aceite} onChange={(e) => setAceite(e.target.checked)} />
+          <span>
+            Li e aceito os <Link to="/termos" target="_blank">Termos de uso</Link> e a{' '}
+            <Link to="/privacidade" target="_blank">Política de privacidade</Link> (LGPD).
+          </span>
+        </label>
+        <button className="botao" disabled={busy || !aceite}>
           {busy ? 'Criando...' : 'Criar conta e entrar'}
         </button>
         <div style={{ textAlign: 'center', marginTop: 12 }}>
@@ -98,6 +107,7 @@ export function Invite() {
           </Link>
         </div>
       </form>
+      <Footer />
     </div>
   );
 }

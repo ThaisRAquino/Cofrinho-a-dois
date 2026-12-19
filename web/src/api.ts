@@ -1,3 +1,5 @@
+import { setLocked } from './lock';
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -42,6 +44,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   }
   if (!res.ok) {
     const e = data?.error;
+    if (res.status === 423) setLocked(true);
     throw new ApiError(res.status, e?.code ?? 'error', e?.message ?? 'Algo deu errado. Tente de novo.', e?.details);
   }
   return data as T;
@@ -65,6 +68,8 @@ export interface Me extends Person {
   email: string;
   coupleId: string;
   isDemo: boolean;
+  theme: 'claro' | 'escuro' | 'sistema';
+  termsVersion: number;
 }
 export interface MeResponse {
   user: Me;

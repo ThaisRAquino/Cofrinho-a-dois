@@ -1,4 +1,10 @@
-import type { ReactElement } from 'react';
+import { useEffect, type ReactElement } from 'react';
+import { aplicarTema } from './theme';
+import { useLocked } from './lock';
+import { ApiError } from './api';
+import { LockScreen } from './pages/LockScreen';
+import { AcceptTerms } from './pages/AcceptTerms';
+import { Privacy, TERMS_VERSION, Terms } from './pages/Legal';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useMe } from './hooks';
 import { Layout, Loading } from './components/Layout';
@@ -12,13 +18,20 @@ import { Profile } from './pages/Profile';
 function Private({ children }: { children: ReactElement }) {
   const me = useMe();
   const loc = useLocation();
+  const locked = useLocked();
+  if (locked || (me.error instanceof ApiError && me.error.status === 423)) return <LockScreen />;
   if (me.isLoading) return <Loading />;
   if (me.isError) return <Loading text="Não consegui conectar. Tentando de novo..." />;
   if (!me.data) return <Navigate to="/entrar" replace state={{ from: loc.pathname }} />;
+  if (me.data.user.termsVersion < TERMS_VERSION) return <AcceptTerms />;
   return children;
 }
 
 export function App() {
+  const tema = useMe().data?.user.theme;
+  useEffect(() => {
+    if (tema) aplicarTema(tema);
+  }, [tema]);
   return (
     <Routes>
       <Route path="/entrar" element={<Login />} />
@@ -26,6 +39,8 @@ export function App() {
       <Route path="/convite/:token" element={<Invite />} />
       <Route path="/esqueci-senha" element={<Forgot />} />
       <Route path="/redefinir-senha" element={<ResetPassword />} />
+      <Route path="/termos" element={<Terms />} />
+      <Route path="/privacidade" element={<Privacy />} />
       <Route
         element={
           <Private>

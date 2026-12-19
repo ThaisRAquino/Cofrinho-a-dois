@@ -28,6 +28,7 @@ export async function createSession(db: Db, userId: string, userAgent?: string) 
     .insert(sessions)
     .values({
       userId,
+      activeAt: new Date(),
       tokenHash: hashToken(token),
       userAgent: userAgent?.slice(0, 300),
       expiresAt: new Date(Date.now() + SESSION_DAYS * DAY),
@@ -76,11 +77,21 @@ declare module 'fastify' {
   interface FastifyRequest {
     user: SessionUser | null;
     sessionId: string | null;
+    /** App bloqueado por tempo parado (precisa de digital ou senha). */
+    locked: boolean;
     idempotencyKey?: string | null;
   }
 }
 
-export function requireUser(req: FastifyRequest): SessionUser {
+/** Minutos sem usar o app até pedir digital/senha de novo. */
+export const LOCK_AFTER_MS = 5 * 60 * 1000;
+
+export function isLocked(activeAt: Date | null, now = Date.now()) {
+  return !activeAt || now - activeAt.getTime() > LOCK_AFTER_MS;
+}
+
+/** Pessoa logada, mesmo com o app bloqueado (só para desbloquear/sair). */
+export function requireSessionUser(req: FastifyRequest): SessionUser {
   if (!req.user) {
     const err: any = new Error('Sua sessão expirou. Entre de novo.');
     err.statusCode = 401;
@@ -88,4 +99,30 @@ export function requireUser(req: FastifyRequest): SessionUser {
     throw err;
   }
   return req.user;
+}
+
+/** Pessoa logada E com o app desbloqueado. Todas as rotas de dados usam esta. */
+export function requireUser(req: FastifyRequest): SessionUser {
+  const user = requireSessionUser(req);
+  if (req.locked) {
+    const err: any = new Error('O app está bloqueado. Use sua digital ou senha.');
+    err.statusCode = 423;
+    err.code = 'locked';
+    throw err;
+  }
+  return user;
+}
+
+/** Marca uso do app (no máximo a cada 30 s, para não pesar no banco). */
+export async function touchActive(db: Db, sessionId: string, activeAt: Date | null) {
+  if (activeAt && Date.now() - activeAt.getTime() < 30_000) return;
+  await db.update(sessions).set({ activeAt: new Date() }).where(eq(sessions.id, sessionId));
+}
+
+export async function lockSession(db: Db, sessionId: string) {
+  await db.update(sessions).set({ activeAt: null }).where(eq(sessions.id, sessionId));
+}
+
+export async function unlockSession(db: Db, sessionId: string) {
+  await db.update(sessions).set({ activeAt: new Date(), challenge: null, challengeExpiresAt: null }).where(eq(sessions.id, sessionId));
 }

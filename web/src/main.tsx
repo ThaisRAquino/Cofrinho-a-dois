@@ -4,14 +4,24 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router-dom';
 import { App } from './App';
 import './styles.css';
+import './components/InstallApp';
+import { temaInicial } from './theme';
+import { lockOnColdStart } from './lock';
+import { ApiError } from './api';
+
+temaInicial();
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { retry: 2, refetchOnWindowFocus: true },
+    queries: {
+      retry: (n, e) => !(e instanceof ApiError && [401, 403, 404, 423].includes(e.status)) && n < 2,
+      refetchOnWindowFocus: true,
+    },
   },
 });
 
-createRoot(document.getElementById('root')!).render(
+lockOnColdStart().finally(() =>
+  createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
@@ -19,4 +29,5 @@ createRoot(document.getElementById('root')!).render(
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,
+),
 );

@@ -8,6 +8,34 @@
       "when": 1797697188604,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797708347802,
+      "tag": "0001_tema",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797708397863,
+      "tag": "0002_notificacoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797708586911,
+      "tag": "0003_bloqueio",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797708711381,
+      "tag": "0004_termos",
+      "breakpoints": true
     }
   ]
 }

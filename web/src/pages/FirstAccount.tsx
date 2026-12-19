@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
+import { Footer } from '../components/Footer';
 import { ApiError, post } from '../api';
 import { Brand } from './Login';
 
@@ -9,6 +10,7 @@ export function FirstAccount() {
   const qc = useQueryClient();
   const [form, setForm] = useState({ displayName: '', email: '', password: '', setupCode: '' });
   const [error, setError] = useState<string | null>(null);
+  const [aceite, setAceite] = useState(false);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
 
@@ -17,7 +19,7 @@ export function FirstAccount() {
     setBusy(true);
     setError(null);
     try {
-      await post('/api/auth/register', form);
+      await post('/api/auth/register', { ...form, acceptTerms: aceite });
       qc.removeQueries();
       nav('/', { replace: true });
     } catch (err) {
@@ -54,10 +56,18 @@ export function FirstAccount() {
           <input id="codigo" type="password" autoComplete="off" value={form.setupCode} onChange={set('setupCode')} />
           <span className="dica">É o código secreto configurado na publicação. Só serve para a primeira conta.</span>
         </div>
-        <button className="botao" disabled={busy}>
+        <label className="aceite">
+          <input type="checkbox" checked={aceite} onChange={(e) => setAceite(e.target.checked)} />
+          <span>
+            Li e aceito os <Link to="/termos" target="_blank">Termos de uso</Link> e a{' '}
+            <Link to="/privacidade" target="_blank">Política de privacidade</Link> (LGPD).
+          </span>
+        </label>
+        <button className="botao" disabled={busy || !aceite}>
           {busy ? 'Criando...' : 'Criar minha conta'}
         </button>
       </form>
+      <Footer />
     </div>
   );
 }

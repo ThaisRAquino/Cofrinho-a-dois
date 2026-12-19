@@ -15,5 +15,5 @@ export function publicUser(u: User) {
 }
 
 export function selfUser(u: User) {
-  return { ...publicUser(u), email: u.email, coupleId: u.coupleId, isDemo: u.isDemo };
+  return { ...publicUser(u), theme: u.theme, termsVersion: u.termsVersion, email: u.email, coupleId: u.coupleId, isDemo: u.isDemo };
 }

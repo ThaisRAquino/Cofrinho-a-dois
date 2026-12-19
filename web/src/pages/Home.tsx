@@ -3,6 +3,7 @@ import { useOutletContext } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ApiError, del, get, post, type Person } from '../api';
 import { useMe } from '../hooks';
+import { InstallApp } from '../components/InstallApp';
 import { Avatar } from '../components/Avatar';
 import { toast } from '../components/Layout';
 
@@ -89,36 +90,6 @@ function InviteCard() {
   );
 }
 
-function InstallHint() {
-  const [evt, setEvt] = useState<any>(null);
-  const [standalone] = useState(() => window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone);
-  useEffect(() => {
-    const h = (e: Event) => {
-      e.preventDefault();
-      setEvt(e);
-    };
-    window.addEventListener('beforeinstallprompt', h);
-    return () => window.removeEventListener('beforeinstallprompt', h);
-  }, []);
-  if (standalone) return null;
-  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
-  if (!evt && !ios) return null;
-  return (
-    <section className="cartao" aria-label="Instalar o aplicativo">
-      <h2>📲 Coloque na tela inicial</h2>
-      {evt ? (
-        <button className="botao" onClick={() => evt.prompt()}>
-          Instalar o Cofrinho
-        </button>
-      ) : (
-        <p style={{ margin: 0 }}>
-          No iPhone: toque em <b>Compartilhar</b> (o quadrado com a setinha) e depois em <b>Adicionar à Tela de Início</b>.
-        </p>
-      )}
-    </section>
-  );
-}
-
 export function Home() {
   const me = useMe().data!;
   const { live } = useOutletContext<{ live: boolean }>();
@@ -149,7 +120,7 @@ export function Home() {
         </section>
       )}
 
-      <InstallHint />
+      <InstallApp compact />
 
       <div className="modulos">
         {[

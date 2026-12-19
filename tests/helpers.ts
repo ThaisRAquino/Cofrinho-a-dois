@@ -34,7 +34,7 @@ export async function reset(ctx: Ctx) {
   _resetLoginFailures();
   ctx.mailer.sent.length = 0;
   await ctx.db.execute(
-    sql`truncate table activity_log, idempotency_keys, email_log, backups, password_resets, couple_invites, sessions, users, couples restart identity cascade`,
+    sql`truncate table notification_log, push_subscriptions, webauthn_credentials, activity_log, idempotency_keys, email_log, backups, password_resets, couple_invites, sessions, users, couples restart identity cascade`,
   );
 }
 
@@ -68,8 +68,8 @@ export function browser(ctx: Ctx) {
   };
 }
 
-export const PESSOA1 = { email: 'pessoa1@example.com', password: 'senha-forte-123', displayName: 'Ana' };
-export const PESSOA2 = { email: 'pessoa2@example.com', password: 'outra-senha-456', displayName: 'Bia' };
+export const PESSOA1 = { acceptTerms: true, email: 'pessoa1@example.com', password: 'senha-forte-123', displayName: 'Ana' };
+export const PESSOA2 = { acceptTerms: true, email: 'pessoa2@example.com', password: 'outra-senha-456', displayName: 'Bia' };
 
 /** Cria o casal completo: pessoa 1 (primeira conta) + pessoa 2 (via convite). */
 export async function createCouple(ctx: Ctx) {

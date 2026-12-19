@@ -8,9 +8,27 @@
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "jsx": "react-jsx",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "types": ["node", "vite/client"],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "node",
+      "vite/client"
+    ],
     "noEmit": true
   },
-  "include": ["server", "web/src", "scripts", "tests", "vite.config.ts", "drizzle.config.ts", "vitest.config.ts"]
+  "include": [
+    "server",
+    "web/src",
+    "scripts",
+    "tests",
+    "vite.config.ts",
+    "drizzle.config.ts",
+    "vitest.config.ts"
+  ],
+  "exclude": [
+    "web/src/sw.ts"
+  ]
 }

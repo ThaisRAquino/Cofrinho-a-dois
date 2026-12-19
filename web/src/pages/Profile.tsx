@@ -4,7 +4,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { ApiError, del, get, patch, post, put } from '../api';
 import { useMe } from '../hooks';
+import { aplicarTema, type Tema } from '../theme';
+import { startRegistration } from '@simplewebauthn/browser';
+import { currentSubscription, disablePush, enablePush, isInstalled, isIos, pushSupported } from '../push';
 import { Avatar } from '../components/Avatar';
+import { InstallApp } from '../components/InstallApp';
 import { toast } from '../components/Layout';
 
 const CORES = [
@@ -289,6 +293,219 @@ function DataSafety() {
   );
 }
 
+const TEMAS: { id: Tema; nome: string; icone: string }[] = [
+  { id: 'claro', nome: 'Claro', icone: '☀️' },
+  { id: 'escuro', nome: 'Escuro', icone: '🌙' },
+  { id: 'sistema', nome: 'Igual ao celular', icone: '📱' },
+];
+
+/** Cada pessoa escolhe o seu tema; vale em todos os aparelhos dela. */
+function ThemeChooser() {
+  const me = useMe().data!;
+  const qc = useQueryClient();
+  const [saving, setSaving] = useState(false);
+  async function escolher(theme: Tema) {
+    if (theme === me.user.theme || saving) return;
+    aplicarTema(theme);
+    setSaving(true);
+    try {
+      await patch('/api/profile', { theme, version: me.user.version });
+    } catch {
+      toast('Não consegui salvar o tema. Tente de novo.');
+    } finally {
+      await qc.invalidateQueries({ queryKey: ['me'] });
+      setSaving(false);
+    }
+  }
+  return (
+    <section className="cartao" aria-labelledby="tema">
+      <h2 id="tema">Aparência</h2>
+      <div className="temas" role="radiogroup" aria-labelledby="tema">
+        {TEMAS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="radio"
+            aria-checked={me.user.theme === t.id}
+            className="tema-opcao"
+            onClick={() => escolher(t.id)}
+          >
+            <span aria-hidden="true">{t.icone}</span> {t.nome}
+          </button>
+        ))}
+      </div>
+      <p className="quando" style={{ marginBottom: 0 }}>
+        Só muda para você. A outra pessoa escolhe o tema dela.
+      </p>
+    </section>
+  );
+}
+
+/** Digital do celular para desbloquear o app (WebAuthn: a digital nunca sai do aparelho). */
+function Biometric() {
+  const qc = useQueryClient();
+  const list = useQuery({ queryKey: ['biometric'], queryFn: () => get<{ items: { id: string; deviceName: string | null; createdAt: string; lastUsedAt: string | null }[] }>('/api/auth/biometric') });
+  const [available, setAvailable] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    const P = (window as any).PublicKeyCredential;
+    if (!P?.isUserVerifyingPlatformAuthenticatorAvailable) return setAvailable(false);
+    P.isUserVerifyingPlatformAuthenticatorAvailable().then(setAvailable, () => setAvailable(false));
+  }, []);
+
+  async function ativar() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const options = await post('/api/auth/biometric/register/options');
+      const response = await startRegistration({ optionsJSON: options });
+      await post('/api/auth/biometric/register/verify', { response, deviceName: aparelho(navigator.userAgent) });
+      setMsg({ ok: true, text: 'Digital ativada! Da próxima vez que abrir o app, é só encostar o dedo.' });
+      qc.invalidateQueries({ queryKey: ['biometric'] });
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof ApiError ? e.message : 'A digital não foi cadastrada. Tente de novo.' });
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function remover(id: string) {
+    if (!confirm('Desativar a digital deste aparelho? Você vai continuar podendo entrar com a senha.')) return;
+    await del(`/api/auth/biometric/${encodeURIComponent(id)}`);
+    qc.invalidateQueries({ queryKey: ['biometric'] });
+  }
+
+  const items = list.data?.items ?? [];
+  return (
+    <section className="cartao" aria-labelledby="digital">
+      <h2 id="digital">Digital e bloqueio</h2>
+      <p style={{ marginTop: 0 }}>
+        O app pede sua digital ou senha sempre que é aberto e depois de 5 minutos parado. A digital é conferida pelo próprio celular e nunca
+        sai dele.
+      </p>
+      {msg && <div className={`alerta ${msg.ok ? 'ok' : 'erro'}`}>{msg.text}</div>}
+      {items.length > 0 && (
+        <ul className="lista">
+          {items.map((c) => (
+            <li key={c.id}>
+              <div>
+                <b>👆 {c.deviceName ?? 'Aparelho'}</b>
+                <div className="quando">Ativada em {fmtData(c.createdAt)}</div>
+              </div>
+              <button className="botao texto" onClick={() => remover(c.id)}>
+                Remover
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {available === false ? (
+        <div className="alerta info">Este aparelho não tem leitor de digital disponível. Você continua entrando com a senha.</div>
+      ) : (
+        <button className="botao" disabled={busy || available === null} onClick={ativar}>
+          {busy ? 'Aguardando a digital...' : '👆 Ativar digital neste aparelho'}
+        </button>
+      )}
+    </section>
+  );
+}
+
+/** Liga/desliga as notificações NESTE aparelho (cada celular liga o seu). */
+function Notifications() {
+  const [state, setState] = useState<'carregando' | 'ligado' | 'desligado' | 'bloqueado' | 'sem-suporte' | 'ios-instalar'>('carregando');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  async function refresh() {
+    if (!pushSupported()) return setState(isIos() && !isInstalled() ? 'ios-instalar' : 'sem-suporte');
+    if (Notification.permission === 'denied') return setState('bloqueado');
+    const sub = await currentSubscription();
+    if (!sub) return setState('desligado');
+    // Garante que o servidor conhece este aparelho (ex.: depois de trocar de conta).
+    await post('/api/push/subscribe', sub.toJSON()).catch(() => {});
+    setState('ligado');
+  }
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  async function ligar() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await enablePush();
+      if (r === 'denied') setMsg('Você não permitiu. Se mudar de ideia, libere nas configurações do navegador.');
+      if (r === 'ok') {
+        await post('/api/push/test');
+        setMsg('Pronto! Mandei uma notificação de teste.');
+      }
+    } catch (e) {
+      setMsg(e instanceof ApiError ? e.message : 'Não consegui ligar as notificações agora.');
+    } finally {
+      setBusy(false);
+      refresh();
+    }
+  }
+  async function testar() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await post('/api/push/test');
+      setMsg('Mandei uma notificação de teste. Ela deve aparecer em alguns segundos.');
+    } catch (e) {
+      setMsg(e instanceof ApiError ? e.message : 'Não deu certo.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function desligar() {
+    setBusy(true);
+    await disablePush();
+    setBusy(false);
+    setMsg('Notificações desligadas neste aparelho.');
+    refresh();
+  }
+
+  return (
+    <section className="cartao" aria-labelledby="notif">
+      <h2 id="notif">Notificações</h2>
+      <p style={{ marginTop: 0 }}>
+        Avisos de contas perto do vencimento e de segurança chegam direto no celular. Avisos de segurança também vão por e-mail.
+      </p>
+      {msg && <div className="alerta info">{msg}</div>}
+      {state === 'ligado' && (
+        <>
+          <div className="alerta ok">✅ Ligadas neste aparelho.</div>
+          <div className="linha-botoes">
+            <button className="botao secundario" disabled={busy} onClick={testar}>
+              Mandar teste
+            </button>
+            <button className="botao perigo" disabled={busy} onClick={desligar}>
+              Desligar
+            </button>
+          </div>
+        </>
+      )}
+      {state === 'desligado' && (
+        <button className="botao" disabled={busy} onClick={ligar}>
+          {busy ? 'Ligando...' : '🔔 Ligar notificações neste aparelho'}
+        </button>
+      )}
+      {state === 'bloqueado' && (
+        <div className="alerta erro">
+          As notificações estão bloqueadas para este site. Toque no cadeado ao lado do endereço → Permissões → Notificações → Permitir.
+        </div>
+      )}
+      {state === 'ios-instalar' && (
+        <div className="alerta info">
+          No iPhone, primeiro coloque o Cofrinho na tela de início (Compartilhar → Adicionar à Tela de Início) e abra por lá.
+        </div>
+      )}
+      {state === 'sem-suporte' && <div className="alerta info">Este navegador não aceita notificações. Use o Chrome no celular.</div>}
+    </section>
+  );
+}
+
 export function Profile() {
   const me = useMe().data!;
   const qc = useQueryClient();
@@ -330,6 +547,7 @@ export function Profile() {
   }
 
   async function logout() {
+    await disablePush().catch(() => {}); // este aparelho para de receber avisos desta conta
     await post('/api/auth/logout');
     qc.clear();
     nav('/entrar', { replace: true });
@@ -394,6 +612,10 @@ export function Profile() {
         </button>
       </form>
 
+      <InstallApp />
+      <Biometric />
+      <Notifications />
+      <ThemeChooser />
       <ChangePassword />
       <Sessions />
       {!me.user.isDemo && <DataSafety />}

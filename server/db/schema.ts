@@ -32,6 +32,10 @@ export const users = pgTable(
     passwordHash: text('password_hash').notNull(),
     displayName: text('display_name').notNull(),
     color: text().notNull().default('#a855f7'),
+    theme: text().notNull().default('sistema'),
+    /** Versão dos Termos/Política aceita pela pessoa (0 = ainda não aceitou). */
+    termsVersion: integer('terms_version').notNull().default(0),
+    termsAcceptedAt: timestamp('terms_accepted_at', { withTimezone: true }), // 'claro' | 'escuro' | 'sistema' (cada pessoa escolhe)
     avatarKey: text('avatar_key'),
     coupleId: uuid('couple_id')
       .notNull()
@@ -55,6 +59,11 @@ export const sessions = pgTable(
     userAgent: text('user_agent'),
     createdAt: now(),
     lastSeenAt: now(),
+    /** Último uso com o app desbloqueado. Parado há mais de alguns minutos = pede digital ou senha. */
+    activeAt: timestamp('active_at', { withTimezone: true }),
+    /** Desafio da digital (WebAuthn) em andamento, com validade curta. */
+    challenge: text(),
+    challengeExpiresAt: timestamp('challenge_expires_at', { withTimezone: true }),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
   },
@@ -164,4 +173,63 @@ export const backups = pgTable(
     finishedAt: timestamp('finished_at', { withTimezone: true }),
   },
   (t) => [uniqueIndex('backups_day_uq').on(t.day)],
+);
+
+/** Configurações geradas pelo próprio sistema (ex.: chaves das notificações), para não depender de variáveis. */
+export const appSettings = pgTable('app_settings', {
+  key: text().primaryKey(),
+  value: text().notNull(),
+  createdAt: now(),
+});
+
+/** Celulares/navegadores que aceitaram receber notificações. */
+export const pushSubscriptions = pgTable(
+  'push_subscriptions',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    endpoint: text().notNull(),
+    p256dh: text().notNull(),
+    auth: text().notNull(),
+    userAgent: text('user_agent'),
+    createdAt: now(),
+    lastOkAt: timestamp('last_ok_at', { withTimezone: true }),
+  },
+  (t) => [uniqueIndex('push_endpoint_uq').on(t.endpoint), index('push_user_idx').on(t.userId)],
+);
+
+/** Cada aviso (ex.: "conta X vence amanhã") só é enviado uma vez por pessoa, mesmo se o servidor reiniciar. */
+export const notificationLog = pgTable(
+  'notification_log',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    kind: text().notNull(),
+    ref: text().notNull(),
+    delivered: integer().notNull().default(0),
+    createdAt: now(),
+  },
+  (t) => [uniqueIndex('notification_log_uq').on(t.userId, t.kind, t.ref)],
+);
+
+/** Digitais/biometria cadastradas (WebAuthn). Só a chave pública fica aqui; a digital nunca sai do celular. */
+export const webauthnCredentials = pgTable(
+  'webauthn_credentials',
+  {
+    id: text().primaryKey(), // ID da credencial (base64url)
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    publicKey: text('public_key').notNull(), // base64url
+    counter: bigint({ mode: 'number' }).notNull().default(0),
+    transports: text(),
+    deviceName: text('device_name'),
+    createdAt: now(),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+  },
+  (t) => [index('webauthn_user_idx').on(t.userId)],
 );

@@ -15,6 +15,8 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await a.getByLabel('E-mail').fill('ana@example.com');
   await a.getByLabel('Senha').fill('senha-da-ana-123');
   await a.getByLabel('Código de criação').fill('dev-setup');
+  await expect(a.getByRole('button', { name: 'Criar minha conta' })).toBeDisabled();
+  await a.getByRole('checkbox').check();
   await a.getByRole('button', { name: 'Criar minha conta' }).click();
   await expect(a.getByText('Ana 💜')).toBeVisible();
   await expect(a.getByText('Sincronizado ao vivo')).toBeVisible();
@@ -30,6 +32,7 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await b.getByLabel('Seu nome').fill('Bruno');
   await b.getByLabel('E-mail').fill('bruno@example.com');
   await b.getByLabel('Crie uma senha').fill('senha-do-bruno-456');
+  await b.getByRole('checkbox').check();
   await b.getByRole('button', { name: 'Criar conta e entrar' }).click();
   await expect(b.getByText('Bruno 💜')).toBeVisible();
 
@@ -52,6 +55,28 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   // Sessão continua depois de fechar e abrir o app
   await a.reload();
   await expect(a.getByText('Ana 💜')).toBeVisible();
+
+  // Fechar e abrir o app de novo (nova aba): pede a senha (ou digital) antes de mostrar os dados
+  const reaberto = await a.context().newPage();
+  await reaberto.goto('/');
+  await expect(reaberto.getByText('Confirme que é você')).toBeVisible();
+  await expect(reaberto.getByText('Ana 💜')).toHaveCount(0);
+  await shot(reaberto, '08-bloqueio');
+  await reaberto.getByLabel('Sua senha').fill('senha-da-ana-123');
+  await reaberto.getByRole('button', { name: 'Desbloquear' }).click();
+  await expect(reaberto.getByText('Ana 💜')).toBeVisible();
+  await reaberto.close();
+
+  // Tema escuro só para a Ana
+  await a.getByRole('link', { name: 'Perfil' }).click();
+  await a.getByRole('radio', { name: /Escuro/ }).click();
+  await expect(a.locator('html')).toHaveAttribute('data-tema', 'escuro');
+  await shot(a, '09-tema-escuro');
+  await b.reload();
+  await expect(b.locator('html')).toHaveAttribute('data-tema', 'claro');
+  await a.getByRole('link', { name: 'Início' }).click();
+  await a.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await shot(a, '10-rodape');
 
   // Sair e entrar de novo
   await a.getByRole('link', { name: 'Perfil' }).click();

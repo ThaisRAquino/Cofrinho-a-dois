@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { loadEnv } from './env';
 import { createDb } from './db/client';
 import { runMigrations } from './db/migrate';
+import { ensureVapidKeys, webPusher } from './lib/push';
 import { buildApp } from './app';
 import { brevoMailer, memoryMailer } from './lib/email';
 import { mainStorage, resolveBackupStorage, missingBackupVars } from './storages';
@@ -10,6 +11,8 @@ import { startBackupScheduler } from './backup/scheduler';
 const env = loadEnv();
 const { db, client } = createDb(env.DATABASE_URL);
 await runMigrations(db);
+const vapid = await ensureVapidKeys(db);
+const pusher = webPusher(vapid, env.APP_URL);
 
 const mailer =
   env.BREVO_API_KEY && env.EMAIL_FROM ? brevoMailer(env.BREVO_API_KEY, env.EMAIL_FROM, env.EMAIL_FROM_NAME) : memoryMailer(true);
@@ -22,6 +25,8 @@ const { backups, mode: backupMode } = await resolveBackupStorage(env, storage, (
 const app = await buildApp({
   backups,
   backupMode,
+  pusher,
+  vapidPublicKey: vapid.publicKey,
   env,
   db,
   storage,

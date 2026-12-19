@@ -32,6 +32,7 @@ describe('primeira conta', () => {
       email: 'estranho@example.com',
       password: 'senha-forte-999',
       displayName: 'X',
+      acceptTerms: true,
       setupCode: 'codigo-teste',
     });
     expect(r.statusCode).toBe(403);

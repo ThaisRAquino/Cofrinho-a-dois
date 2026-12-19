@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Footer } from '../components/Footer';
 import { ApiError, get, post } from '../api';
 import { useDraft } from '../hooks';
 
@@ -67,6 +68,7 @@ export function Login() {
           <Link to="/esqueci-senha">Esqueci minha senha</Link>
         </div>
       </form>
+      <Footer />
     </div>
   );
 }

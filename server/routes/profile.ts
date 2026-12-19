@@ -7,6 +7,7 @@ import { requireUser } from '../auth/sessions';
 import { AppError, badRequest, conflict, notFound } from '../errors';
 import { logActivity } from '../lib/activity';
 import { publicUser, selfUser } from '../lib/view';
+import { TERMS_VERSION } from '../lib/terms';
 
 export const AVATAR_MAX_BYTES = 1.5 * 1024 * 1024;
 
@@ -23,12 +24,26 @@ const COLOR = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Cor inválida.');
 export async function profileRoutes(app: FastifyInstance) {
   const { db, storage, hub } = app.deps;
 
+  /** Aceite dos Termos de uso e da Política de privacidade (registrado com data). */
+  app.post('/api/profile/accept-terms', async (req) => {
+    const user = requireUser(req);
+    const body = z.object({ version: z.literal(TERMS_VERSION, { error: 'Versão dos termos desatualizada. Recarregue a página.' }) }).parse(req.body);
+    const [updated] = await db
+      .update(users)
+      .set({ termsVersion: body.version, termsAcceptedAt: new Date() })
+      .where(eq(users.id, user.id))
+      .returning();
+    await logActivity(db, user.coupleId, { userId: user.id, kind: 'user' }, 'terms.accepted', 'user', user.id, { version: body.version });
+    return { user: selfUser(updated) };
+  });
+
   app.patch('/api/profile', async (req) => {
     const user = requireUser(req);
     const body = z
       .object({
         displayName: z.string().trim().min(1, 'Informe seu nome.').max(40, 'Nome com até 40 letras.').optional(),
         color: COLOR.optional(),
+        theme: z.enum(['claro', 'escuro', 'sistema']).optional(),
         version: z.number().int(),
       })
       .parse(req.body);
@@ -37,6 +52,7 @@ export async function profileRoutes(app: FastifyInstance) {
       .set({
         ...(body.displayName !== undefined && { displayName: body.displayName }),
         ...(body.color !== undefined && { color: body.color.toLowerCase() }),
+        ...(body.theme !== undefined && { theme: body.theme }),
         version: body.version + 1,
         updatedAt: new Date(),
       })
@@ -48,6 +64,8 @@ export async function profileRoutes(app: FastifyInstance) {
         current: selfUser(current),
       });
     }
+    const onlyTheme = body.displayName === undefined && body.color === undefined;
+    if (onlyTheme) return { user: selfUser(updated) }; // tema é preferência pessoal: não vai para o histórico do casal
     await logActivity(db, user.coupleId, { userId: user.id, kind: 'user' }, 'profile.updated', 'user', user.id, {
       displayName: body.displayName,
       color: body.color,

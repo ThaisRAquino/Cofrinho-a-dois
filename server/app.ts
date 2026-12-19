@@ -14,12 +14,15 @@ import type { Storage } from './lib/storage';
 import type { Mailer } from './lib/email';
 import { RealtimeHub } from './realtime';
 import { AppError } from './errors';
-import { SESSION_COOKIE, findSession, setSessionCookie, touchSession } from './auth/sessions';
+import { SESSION_COOKIE, findSession, isLocked, setSessionCookie, touchActive, touchSession } from './auth/sessions';
 import { idempotencyKeys } from './db/schema';
 import { authRoutes } from './routes/auth';
 import { profileRoutes } from './routes/profile';
 import { coupleRoutes } from './routes/couple';
 import { backupRoutes } from './routes/backups';
+import { pushRoutes } from './routes/push';
+import { lockRoutes } from './routes/lock';
+import { memoryPusher, type Pusher } from './lib/push';
 
 export interface AppDeps {
   env: Env;
@@ -30,6 +33,10 @@ export interface AppDeps {
   /** Bucket de backup (null = backup desligado). */
   backups?: Storage | null;
   backupMode?: string | null;
+  /** Entrega de notificações no celular. */
+  pusher?: Pusher;
+  /** Chave pública das notificações (vai para o navegador). */
+  vapidPublicKey?: string | null;
   /** Pasta com o app web já compilado (produção). */
   webDist?: string;
   logger?: boolean;
@@ -37,7 +44,11 @@ export interface AppDeps {
 
 declare module 'fastify' {
   interface FastifyInstance {
-    deps: Required<Omit<AppDeps, 'webDist' | 'logger' | 'backups' | 'backupMode'>> & { backups: Storage | null; backupMode: string | null };
+    deps: Required<Omit<AppDeps, 'webDist' | 'logger' | 'backups' | 'backupMode' | 'vapidPublicKey'>> & {
+      backups: Storage | null;
+      backupMode: string | null;
+      vapidPublicKey: string | null;
+    };
   }
 }
 
@@ -59,6 +70,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     hub: deps.hub ?? new RealtimeHub(),
     backups: deps.backups ?? null,
     backupMode: deps.backupMode ?? null,
+    pusher: deps.pusher ?? memoryPusher(),
+    vapidPublicKey: deps.vapidPublicKey ?? null,
   });
 
   await app.register(cookie);
@@ -89,6 +102,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   app.decorateRequest('user', null);
   app.decorateRequest('sessionId', null);
+  app.decorateRequest('locked', false);
   app.decorateRequest('idempotencyKey', null);
 
   // Sessão: lê o cookie, carrega a pessoa e renova a validade (sessão de 30 dias que não cai).
@@ -99,6 +113,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (!found) return;
     req.user = found.user;
     req.sessionId = found.session.id;
+    req.locked = isLocked(found.session.activeAt);
+    // Uso do app (fora as rotas de desbloqueio) mantém desbloqueado.
+    if (!req.locked && !req.url.startsWith('/api/auth/lock')) await touchActive(deps.db, found.session.id, found.session.activeAt);
     if (await touchSession(deps.db, found.session.id, found.session.lastSeenAt)) {
       setSessionCookie(reply, token, isProd);
     }
@@ -174,6 +191,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       });
     }
     if (err.statusCode === 429) return reply.code(429).send(err);
+    if (err.statusCode === 423) {
+      return reply.code(423).send({ error: { code: 'locked', message: err.message } });
+    }
     if (err.statusCode === 401) {
       return reply.code(401).send({ error: { code: 'unauthorized', message: err.message } });
     }
@@ -193,10 +213,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(profileRoutes);
   await app.register(coupleRoutes);
   await app.register(backupRoutes);
+  await app.register(pushRoutes);
+  await app.register(lockRoutes);
 
   // Tempo real: uma conexão por aparelho, agrupada por casal.
   app.get('/ws', { websocket: true }, (socket, req) => {
-    if (!req.user) {
+    if (!req.user || req.locked) {
       socket.close(4401, 'unauthorized');
       return;
     }
