@@ -204,6 +204,79 @@ function Sessions() {
   );
 }
 
+function fmtData(iso?: string | null) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+function DataSafety() {
+  const q = useQuery({ queryKey: ['backup-status'], queryFn: () => get<any>('/api/backups/status') });
+  const [busy, setBusy] = useState<null | 'run' | 'test'>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  async function run(kind: 'run' | 'test') {
+    setBusy(kind);
+    setMsg(null);
+    try {
+      if (kind === 'run') {
+        await post('/api/backups/run');
+        setMsg({ ok: true, text: 'Backup feito e conferido.' });
+      } else {
+        const r = await post<any>('/api/backups/restore-test');
+        setMsg(
+          r.ok
+            ? { ok: true, text: `Restauração testada: ${r.rows} registros e ${r.filesInBackup} arquivo(s) conferidos. Tudo certo!` }
+            : { ok: false, text: 'O teste encontrou diferenças. Me avise para eu olhar.' },
+        );
+      }
+      q.refetch();
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof ApiError ? e.message : 'Não deu certo.' });
+    } finally {
+      setBusy(null);
+    }
+  }
+  const d = q.data;
+  if (q.isError) return null;
+  return (
+    <section className="cartao" aria-labelledby="seg">
+      <h2 id="seg">Segurança dos dados</h2>
+      {!d ? (
+        <p className="quando">Carregando...</p>
+      ) : !d.enabled ? (
+        <div className="alerta erro">Backup desligado: falta configurar o bucket de backup.</div>
+      ) : (
+        <>
+          <p style={{ marginTop: 0 }}>
+            Backup automático todo dia depois das {d.hour}h.{' '}
+            {d.lastOk ? (
+              <>
+                Último backup: <b>{fmtData(d.lastOk.finishedAt)}</b> ✅
+              </>
+            ) : (
+              'Nenhum backup feito ainda.'
+            )}
+          </p>
+          {d.last?.status === 'failed' && <div className="alerta erro">O último backup falhou: {d.last.error}</div>}
+          {d.lastRestoreTest && (
+            <p className="quando">
+              Último teste de restauração: {fmtData(d.lastRestoreTest.at)} {d.lastRestoreTest.ok ? '✅' : '⚠️'}
+            </p>
+          )}
+          {msg && <div className={`alerta ${msg.ok ? 'ok' : 'erro'}`}>{msg.text}</div>}
+          <div className="linha-botoes">
+            <button className="botao secundario" disabled={!!busy} onClick={() => run('run')}>
+              {busy === 'run' ? 'Fazendo...' : 'Backup agora'}
+            </button>
+            <button className="botao secundario" disabled={!!busy || !d.lastOk} onClick={() => run('test')}>
+              {busy === 'test' ? 'Testando...' : 'Testar restauração'}
+            </button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function Profile() {
   const me = useMe().data!;
   const qc = useQueryClient();
@@ -311,6 +384,7 @@ export function Profile() {
 
       <ChangePassword />
       <Sessions />
+      {!me.user.isDemo && <DataSafety />}
 
       <button className="botao perigo" onClick={logout}>
         Sair desta conta

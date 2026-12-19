@@ -19,6 +19,7 @@ import { idempotencyKeys } from './db/schema';
 import { authRoutes } from './routes/auth';
 import { profileRoutes } from './routes/profile';
 import { coupleRoutes } from './routes/couple';
+import { backupRoutes } from './routes/backups';
 
 export interface AppDeps {
   env: Env;
@@ -26,6 +27,8 @@ export interface AppDeps {
   storage: Storage;
   mailer: Mailer;
   hub?: RealtimeHub;
+  /** Bucket de backup (null = backup desligado). */
+  backups?: Storage | null;
   /** Pasta com o app web já compilado (produção). */
   webDist?: string;
   logger?: boolean;
@@ -33,7 +36,7 @@ export interface AppDeps {
 
 declare module 'fastify' {
   interface FastifyInstance {
-    deps: Required<Omit<AppDeps, 'webDist' | 'logger'>>;
+    deps: Required<Omit<AppDeps, 'webDist' | 'logger' | 'backups'>> & { backups: Storage | null };
   }
 }
 
@@ -47,7 +50,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     trustProxy: true,
     bodyLimit: 1024 * 1024,
   });
-  app.decorate('deps', { env, db: deps.db, storage: deps.storage, mailer: deps.mailer, hub: deps.hub ?? new RealtimeHub() });
+  app.decorate('deps', {
+    env,
+    db: deps.db,
+    storage: deps.storage,
+    mailer: deps.mailer,
+    hub: deps.hub ?? new RealtimeHub(),
+    backups: deps.backups ?? null,
+  });
 
   await app.register(cookie);
   await app.register(helmet, {
@@ -180,6 +190,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(authRoutes);
   await app.register(profileRoutes);
   await app.register(coupleRoutes);
+  await app.register(backupRoutes);
 
   // Tempo real: uma conexão por aparelho, agrupada por casal.
   app.get('/ws', { websocket: true }, (socket, req) => {

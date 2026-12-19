@@ -18,7 +18,9 @@ if (env.NODE_ENV === 'production' && !env.BREVO_API_KEY) {
 }
 
 const storage = mainStorage(env);
+const backups = backupStorage(env);
 const app = await buildApp({
+  backups,
   env,
   db,
   storage,
@@ -27,7 +29,6 @@ const app = await buildApp({
   logger: true,
 });
 
-const backups = backupStorage(env);
 const stopBackups = backups
   ? startBackupScheduler({ env, db, storage, backups, mailer, log: app.log })
   : (app.log.warn('Backup desligado: configure BACKUP_* em produção.'), () => {});

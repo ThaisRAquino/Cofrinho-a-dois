@@ -78,3 +78,18 @@ describe('backup', () => {
     expect(test.missingFiles).toEqual([]);
   });
 });
+
+describe('segurança dos dados (tela de perfil)', () => {
+  it('faz backup, testa a restauração e mostra o status', async () => {
+    const { a } = await createCouple(ctx);
+    expect((await a.get('/api/backups/status')).json()).toMatchObject({ enabled: true, last: null });
+    const run = await a.post('/api/backups/run');
+    expect(run.statusCode).toBe(200);
+    const test = await a.post('/api/backups/restore-test');
+    expect(test.statusCode).toBe(200);
+    expect(test.json()).toMatchObject({ ok: true, missingFiles: 0 });
+    const st = (await a.get('/api/backups/status')).json();
+    expect(st.lastOk.status).toBe('ok');
+    expect(st.lastRestoreTest.ok).toBe(true);
+  });
+});

@@ -23,7 +23,7 @@ export async function setup() {
   const backups = localStorage(join(root, 'backups'));
   const mailer = memoryMailer(false);
   const hub = new RealtimeHub();
-  const app = await buildApp({ env, db, storage, mailer, hub });
+  const app = await buildApp({ env, db, storage, mailer, hub, backups });
   await app.ready();
   return { app, db, client, env, storage, backups, mailer, hub };
 }

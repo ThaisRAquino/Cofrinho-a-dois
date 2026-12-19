@@ -14,6 +14,8 @@ const ACOES: Record<string, string> = {
   'invite.created': 'gerou um convite',
   'password.changed': 'trocou a senha',
   'password.reset': 'criou uma senha nova',
+  'backup.run': 'fez um backup',
+  'backup.restore_test': 'testou a restauração do backup',
 };
 
 function quando(iso: string) {
