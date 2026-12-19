@@ -249,6 +249,7 @@ function FormGasto({ e, onClose }: { e: Expense | null; onClose: () => void }) {
   const [foto, setFoto] = useState<File | null>(null);
   const [novoCartao, setNovoCartao] = useState(false);
   const fotoRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
   const credito = forma === 'credito';
   const card = cardId || ativos[0]?.id || '';
   const travaForma = !!e; // trocar entre crédito e outra forma: excluir e lançar de novo
@@ -296,6 +297,30 @@ function FormGasto({ e, onClose }: { e: Expense | null; onClose: () => void }) {
   return (
     <Folha titulo={e ? 'Editar gasto' : 'Novo gasto'} onClose={onClose}>
       <form onSubmit={salvar} noValidate>
+        {!e && (
+          <div className="campo">
+            <span className="rotulo">Foto da notinha (opcional)</span>
+            <input ref={fotoRef} type="file" accept="image/*,application/pdf" hidden onChange={(ev) => setFoto(ev.target.files?.[0] ?? null)} />
+            <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={(ev) => setFoto(ev.target.files?.[0] ?? null)} />
+            {foto ? (
+              <div className="grade-2">
+                <span className="dica-suave" style={{ alignSelf: 'center' }}>📎 {foto.name.slice(0, 30)}</span>
+                <button type="button" className="botao secundario" onClick={() => setFoto(null)}>
+                  Remover foto
+                </button>
+              </div>
+            ) : (
+              <div className="grade-2">
+                <button type="button" className="botao secundario" onClick={() => cameraRef.current?.click()}>
+                  📷 Tirar foto
+                </button>
+                <button type="button" className="botao secundario" onClick={() => fotoRef.current?.click()}>
+                  📎 Escolher arquivo
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         <Campo id="gv" label="Valor">
           <MoneyInput id="gv" value={valor} onChange={setValor} autoFocus={!e} />
         </Campo>
@@ -355,15 +380,6 @@ function FormGasto({ e, onClose }: { e: Expense | null; onClose: () => void }) {
         </Campo>
         {!credito && <QuemVe me={me} shared={shared} onChange={setShared} disabled={!!e && e.ownerId !== me.user.id} />}
         {credito && me.partner && <p className="dica-suave">No crédito, quem vê o gasto é definido pelo cartão.</p>}
-        {!e && (
-          <div className="campo">
-            <span className="rotulo">Foto da notinha (opcional)</span>
-            <input ref={fotoRef} type="file" accept="image/*,application/pdf" hidden onChange={(ev) => setFoto(ev.target.files?.[0] ?? null)} />
-            <button type="button" className="botao secundario" onClick={() => fotoRef.current?.click()}>
-              {foto ? `📎 ${foto.name.slice(0, 30)}` : '📷 Tirar foto ou escolher arquivo'}
-            </button>
-          </div>
-        )}
         <Campo id="gn" label="Observação (opcional)">
           <textarea id="gn" maxLength={300} value={notas} onChange={(ev) => setNotas(ev.target.value)} />
         </Campo>
