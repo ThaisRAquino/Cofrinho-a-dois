@@ -8,7 +8,7 @@ const bool = z
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().default(3000),
-  APP_URL: z.string().url().default('http://localhost:5173'),
+  APP_URL: z.string().url(),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL é obrigatório'),
   SETUP_CODE: z.string().optional().default(''),
   BREVO_API_KEY: z.string().optional().default(''),
@@ -31,8 +31,27 @@ const schema = z.object({
 
 export type Env = z.infer<typeof schema>;
 
+/**
+ * Endereço público do app. Usa APP_URL se for um endereço válido; senão, o domínio que o Railway
+ * informa sozinho (RAILWAY_PUBLIC_DOMAIN); senão, o endereço local de desenvolvimento.
+ */
+export function resolveAppUrl(source: Record<string, string | undefined>): string {
+  const raw = source.APP_URL?.trim();
+  if (raw) {
+    try {
+      const u = new URL(raw);
+      if (u.hostname) return u.origin;
+    } catch {
+      /* inválido: tenta o próximo */
+    }
+  }
+  const domain = source.RAILWAY_PUBLIC_DOMAIN?.trim();
+  if (domain) return `https://${domain}`;
+  return 'http://localhost:5173';
+}
+
 export function loadEnv(source: Record<string, string | undefined> = process.env): Env {
-  const parsed = schema.safeParse(source);
+  const parsed = schema.safeParse({ ...source, APP_URL: resolveAppUrl(source) });
   if (!parsed.success) {
     const msg = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('\n');
     throw new Error(`Configuração inválida:\n${msg}`);
