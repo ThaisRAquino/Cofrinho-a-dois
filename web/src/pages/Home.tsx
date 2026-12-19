@@ -23,73 +23,6 @@ function quando(iso: string) {
   return new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
 }
 
-function InviteCard() {
-  const [link, setLink] = useState<{ url: string; expiresAt: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  async function gerar() {
-    setBusy(true);
-    try {
-      setLink(await post('/api/couple/invites'));
-    } catch (e) {
-      toast(e instanceof ApiError ? e.message : 'Não consegui gerar o convite.');
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function compartilhar() {
-    if (!link) return;
-    const texto = `Vem cuidar do nosso dinheiro comigo no Cofrinho a Dois 💜 ${link.url}`;
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: 'Cofrinho a Dois', text: texto });
-        return;
-      } catch {
-        /* cancelou */
-      }
-    }
-    window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
-  }
-  async function copiar() {
-    if (!link) return;
-    await navigator.clipboard?.writeText(link.url);
-    toast('Link copiado!');
-  }
-  return (
-    <section className="cartao suave" aria-labelledby="convite-titulo">
-      <h2 id="convite-titulo">Convide seu amor 💌</h2>
-      <p style={{ marginTop: 0 }}>Gere um link e mande para a outra pessoa criar a conta dela. O link vale 7 dias e só pode ser usado uma vez.</p>
-      {link ? (
-        <>
-          <input type="text" readOnly value={link.url} aria-label="Link do convite" onFocus={(e) => e.target.select()} style={{ marginBottom: 10 }} />
-          <div className="linha-botoes">
-            <button className="botao" onClick={compartilhar}>
-              Enviar
-            </button>
-            <button className="botao secundario" onClick={copiar}>
-              Copiar
-            </button>
-          </div>
-          <button
-            className="botao texto"
-            style={{ marginTop: 6 }}
-            onClick={async () => {
-              await del('/api/couple/invites');
-              setLink(null);
-              toast('Convite cancelado.');
-            }}
-          >
-            Cancelar convite
-          </button>
-        </>
-      ) : (
-        <button className="botao" onClick={gerar} disabled={busy}>
-          {busy ? 'Gerando...' : 'Gerar link de convite'}
-        </button>
-      )}
-    </section>
-  );
-}
-
 export function Home() {
   const me = useMe().data!;
   const { live } = useOutletContext<{ live: boolean }>();
@@ -113,7 +46,6 @@ export function Home() {
         </div>
       </header>
 
-      {!me.partner && <InviteCard />}
       {me.partner && (
         <section className="cartao suave">
           Você e <b style={{ color: me.partner.color }}>{me.partner.displayName}</b> estão conectados. O que um fizer aparece na hora no celular do outro.
@@ -124,7 +56,7 @@ export function Home() {
 
       <div className="modulos">
         {[
-          ['🟪', 'Metas', 'Desafio dos quadradinhos'],
+          ['🪙', 'Metas', 'Desafio dos quadradinhos'],
           ['🧾', 'Contas do mês', 'Fixas e comprovantes'],
           ['💳', 'Parcelas', 'Mapa dos cartões'],
           ['🛒', 'Gastos', 'Com foto da notinha'],

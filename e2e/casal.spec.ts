@@ -26,9 +26,12 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await shot(a, '02b-convite-avisos');
   await a.getByRole('button', { name: 'Não perguntar mais neste aparelho' }).click();
   await expect(a.getByRole('dialog')).toHaveCount(0);
+  await shot(a, '02-inicio');
+  await a.getByRole('link', { name: 'Perfil' }).click();
   await a.getByRole('button', { name: 'Gerar link de convite' }).click();
   const link = await a.getByLabel('Link do convite').inputValue();
-  await shot(a, '02-inicio-convite');
+  await shot(a, '02-perfil-convite');
+  await a.getByRole('link', { name: 'Início' }).click();
 
   const celB = await browser.newContext();
   const b = await celB.newPage();

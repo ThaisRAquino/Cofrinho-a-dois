@@ -9,6 +9,7 @@ import { biometricAvailable, forgetBiometricOnThisDevice, registerBiometric } fr
 import { currentSubscription, disablePush, enablePush, isInstalled, isIos, pushSupported } from '../push';
 import { Avatar } from '../components/Avatar';
 import { InstallApp } from '../components/InstallApp';
+import { InviteCard } from '../components/InviteCard';
 import { toast } from '../components/Layout';
 
 const CORES = [
@@ -610,6 +611,7 @@ export function Profile() {
         </button>
       </form>
 
+      {!me.partner && <InviteCard />}
       <InstallApp />
       <Biometric />
       <Notifications />
