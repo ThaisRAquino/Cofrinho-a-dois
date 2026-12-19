@@ -163,7 +163,10 @@ export async function lockRoutes(app: FastifyInstance) {
       userID: new TextEncoder().encode(user.id),
       attestationType: 'none',
       excludeCredentials: list.map((c) => ({ id: c.id })),
-      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+      // Chave presa a este aparelho (não-descoberta): o Android usa a digital/bloqueio de tela do próprio celular,
+      // sem guardar no Gerenciador de Senhas do Google (que pede o PIN do Google).
+      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged', requireResidentKey: false },
+      preferredAuthenticatorType: 'localDevice',
     });
     await saveChallenge(req.sessionId!, options.challenge);
     return options;

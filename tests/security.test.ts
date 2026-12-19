@@ -119,7 +119,7 @@ describe('bloqueio do app (digital ou senha)', () => {
     const { a } = await createCouple(ctx);
     const ok = await a.post('/api/auth/biometric/register/options');
     expect(ok.statusCode).toBe(200);
-    expect(ok.json()).toMatchObject({ rp: { name: 'Cofrinho a Dois', id: 'localhost' }, authenticatorSelection: { userVerification: 'required' } });
+    expect(ok.json()).toMatchObject({ rp: { name: 'Cofrinho a Dois', id: 'localhost' }, authenticatorSelection: { userVerification: 'required', residentKey: 'discouraged' } });
     await parado();
     expect((await a.post('/api/auth/biometric/register/options')).statusCode).toBe(423);
     // sem digital cadastrada, não dá para desbloquear por digital
