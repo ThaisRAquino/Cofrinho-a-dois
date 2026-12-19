@@ -2,6 +2,7 @@ import { NavLink, Outlet } from 'react-router-dom';
 import { useOnline, useRealtime } from '../hooks';
 import { useEffect, useState } from 'react';
 import { Footer } from './Footer';
+import { Welcome } from './Welcome';
 import { get } from '../api';
 
 export function Layout() {
@@ -43,6 +44,7 @@ export function Layout() {
         <Outlet context={{ live }} />
         <Footer />
       </main>
+      <Welcome />
       <nav className="navegacao" aria-label="Menu principal">
         <NavLink to="/" end className={({ isActive }) => (isActive ? 'ativo' : '')}>
           <span className="icone" aria-hidden>🏠</span>

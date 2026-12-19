@@ -4,12 +4,13 @@ import { useNavigate } from 'react-router-dom';
 import { startAuthentication } from '@simplewebauthn/browser';
 import { ApiError, get, post } from '../api';
 import { setLocked } from '../lock';
+import { biometricOnThisDevice } from '../biometric';
 import { Footer } from '../components/Footer';
 import { Brand } from './Login';
 
 interface LockInfo {
   locked: boolean;
-  user: { displayName: string; color: string };
+  user: { id: string; displayName: string; color: string };
   hasBiometric: boolean;
 }
 
@@ -48,7 +49,7 @@ export function LockScreen() {
 
   // Se tem digital cadastrada, já abre o leitor ao entrar.
   useEffect(() => {
-    if (info.data?.hasBiometric && !tried.current) {
+    if (info.data?.hasBiometric && biometricOnThisDevice(info.data.user.id) && !tried.current) {
       tried.current = true;
       biometric();
     }
@@ -87,7 +88,7 @@ export function LockScreen() {
   const name = info.data?.user.displayName.split(' ')[0];
   return (
     <main className="tela-login">
-      <Brand subtitle={name ? `Oi, ${name}! 🔒 Confirme que é você para ver suas finanças.` : 'Confirme que é você.'} />
+      <Brand subtitle={name ? `Olá, ${name}. Por segurança, confirme que é você.` : 'Por segurança, confirme que é você.'} />
       <section className="cartao">
         {error && (
           <div className="alerta erro" role="alert">
@@ -114,6 +115,9 @@ export function LockScreen() {
             {busy ? 'Conferindo...' : 'Desbloquear'}
           </button>
         </form>
+        {info.data && !info.data.hasBiometric && (
+          <p className="dica-suave">Dica: depois de entrar, ative a digital para desbloquear o app mais rápido.</p>
+        )}
         <button className="botao-link" style={{ marginTop: 12 }} onClick={leave}>
           Não é você? Sair da conta
         </button>

@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { ApiError, del, get, patch, post, put } from '../api';
 import { useMe } from '../hooks';
 import { aplicarTema, type Tema } from '../theme';
-import { startRegistration } from '@simplewebauthn/browser';
+import { biometricAvailable, forgetBiometricOnThisDevice, registerBiometric } from '../biometric';
 import { currentSubscription, disablePush, enablePush, isInstalled, isIos, pushSupported } from '../push';
 import { Avatar } from '../components/Avatar';
 import { InstallApp } from '../components/InstallApp';
@@ -343,24 +343,21 @@ function ThemeChooser() {
 
 /** Digital do celular para desbloquear o app (WebAuthn: a digital nunca sai do aparelho). */
 function Biometric() {
+  const me = useMe().data!;
   const qc = useQueryClient();
   const list = useQuery({ queryKey: ['biometric'], queryFn: () => get<{ items: { id: string; deviceName: string | null; createdAt: string; lastUsedAt: string | null }[] }>('/api/auth/biometric') });
   const [available, setAvailable] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => {
-    const P = (window as any).PublicKeyCredential;
-    if (!P?.isUserVerifyingPlatformAuthenticatorAvailable) return setAvailable(false);
-    P.isUserVerifyingPlatformAuthenticatorAvailable().then(setAvailable, () => setAvailable(false));
+    biometricAvailable().then(setAvailable);
   }, []);
 
   async function ativar() {
     setBusy(true);
     setMsg(null);
     try {
-      const options = await post('/api/auth/biometric/register/options');
-      const response = await startRegistration({ optionsJSON: options });
-      await post('/api/auth/biometric/register/verify', { response, deviceName: aparelho(navigator.userAgent) });
+      await registerBiometric(me.user.id);
       setMsg({ ok: true, text: 'Digital ativada! Da próxima vez que abrir o app, é só encostar o dedo.' });
       qc.invalidateQueries({ queryKey: ['biometric'] });
     } catch (e) {
@@ -372,6 +369,7 @@ function Biometric() {
   async function remover(id: string) {
     if (!confirm('Desativar a digital deste aparelho? Você vai continuar podendo entrar com a senha.')) return;
     await del(`/api/auth/biometric/${encodeURIComponent(id)}`);
+    if (items.length <= 1) forgetBiometricOnThisDevice();
     qc.invalidateQueries({ queryKey: ['biometric'] });
   }
 

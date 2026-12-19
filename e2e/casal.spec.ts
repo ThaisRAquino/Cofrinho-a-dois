@@ -20,6 +20,12 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await a.getByRole('button', { name: 'Criar minha conta' }).click();
   await expect(a.getByText('Ana 💜')).toBeVisible();
   await expect(a.getByText('Sincronizado ao vivo')).toBeVisible();
+  // Convite automático para ativar os avisos (aparece sozinho depois de entrar)
+  await expect(a.getByRole('dialog')).toBeVisible();
+  await a.waitForTimeout(400);
+  await shot(a, '02b-convite-avisos');
+  await a.getByRole('button', { name: 'Não perguntar mais neste aparelho' }).click();
+  await expect(a.getByRole('dialog')).toHaveCount(0);
   await a.getByRole('button', { name: 'Gerar link de convite' }).click();
   const link = await a.getByLabel('Link do convite').inputValue();
   await shot(a, '02-inicio-convite');
@@ -34,6 +40,7 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await b.getByLabel('Crie uma senha').fill('senha-do-bruno-456');
   await b.getByRole('checkbox').check();
   await b.getByRole('button', { name: 'Criar conta e entrar' }).click();
+  await b.getByRole('button', { name: 'Agora não' }).click();
   await expect(b.getByText('Bruno 💜')).toBeVisible();
 
   // A vê que B entrou, sem recarregar
@@ -59,7 +66,7 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   // Fechar e abrir o app de novo (nova aba): pede a senha (ou digital) antes de mostrar os dados
   const reaberto = await a.context().newPage();
   await reaberto.goto('/');
-  await expect(reaberto.getByText('Confirme que é você')).toBeVisible();
+  await expect(reaberto.getByText('confirme que é você')).toBeVisible();
   await expect(reaberto.getByText('Ana 💜')).toHaveCount(0);
   await shot(reaberto, '08-bloqueio');
   await reaberto.getByLabel('Sua senha').fill('senha-da-ana-123');

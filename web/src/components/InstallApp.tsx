@@ -16,6 +16,15 @@ if (typeof window !== 'undefined') {
   });
 }
 
+export const canPromptInstall = () => !!deferred;
+export async function promptInstall() {
+  if (!deferred) return;
+  deferred.prompt();
+  await deferred.userChoice.catch(() => null);
+  deferred = null;
+  subs.forEach((f) => f());
+}
+
 /** Cartão "Instalar o app": botão quando o navegador deixa, senão o passo a passo do aparelho. */
 export function InstallApp({ compact = false }: { compact?: boolean }) {
   const [, force] = useState(0);

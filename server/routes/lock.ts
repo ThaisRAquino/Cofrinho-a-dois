@@ -58,7 +58,7 @@ export async function lockRoutes(app: FastifyInstance) {
   app.get('/api/auth/lock/info', async (req) => {
     const user = requireSessionUser(req);
     const list = await creds(user.id);
-    return { locked: req.locked, user: { displayName: user.displayName, color: user.color }, hasBiometric: list.length > 0 };
+    return { locked: req.locked, user: { id: user.id, displayName: user.displayName, color: user.color }, hasBiometric: list.length > 0 };
   });
 
   app.get('/api/auth/ping', async (req) => {
