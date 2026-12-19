@@ -37,6 +37,12 @@ export async function backupRoutes(app: FastifyInstance) {
       b && { day: b.day, status: b.status, finishedAt: b.finishedAt, dbBytes: b.dbBytes, filesCopied: b.filesCopied, error: b.error };
     return {
       enabled: !!app.deps.backups,
+      // Só os NOMES das variáveis vazias (nunca os valores), para ajudar a configurar.
+      missing: app.deps.backups
+        ? []
+        : (['BACKUP_BUCKET', 'BACKUP_ENDPOINT', 'BACKUP_ACCESS_KEY_ID', 'BACKUP_SECRET_ACCESS_KEY'] as const).filter(
+            (k) => !env[k],
+          ),
       hour: env.BACKUP_HOUR,
       last: view(last) ?? null,
       lastOk: view(lastOk) ?? null,

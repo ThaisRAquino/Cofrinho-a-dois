@@ -31,7 +31,7 @@ const app = await buildApp({
 
 const stopBackups = backups
   ? startBackupScheduler({ env, db, storage, backups, mailer, log: app.log })
-  : (app.log.warn('Backup desligado: configure BACKUP_* em produção.'), () => {});
+  : (app.log.warn(`Backup desligado. Variáveis vazias: ${(['BACKUP_BUCKET', 'BACKUP_ENDPOINT', 'BACKUP_ACCESS_KEY_ID', 'BACKUP_SECRET_ACCESS_KEY'] as const).filter((k) => !env[k]).join(', ') || 'nenhuma'}`), () => {});
 
 await app.listen({ port: env.PORT, host: '0.0.0.0' });
 

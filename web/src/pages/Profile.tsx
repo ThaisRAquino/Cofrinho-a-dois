@@ -243,7 +243,10 @@ function DataSafety() {
       {!d ? (
         <p className="quando">Carregando...</p>
       ) : !d.enabled ? (
-        <div className="alerta erro">Backup desligado: falta configurar o bucket de backup.</div>
+        <div className="alerta erro">
+          Backup desligado: falta configurar o bucket de backup.
+          {d.missing?.length ? <> Variáveis vazias no servidor: {d.missing.join(', ')}.</> : null}
+        </div>
       ) : (
         <>
           <p style={{ marginTop: 0 }}>
