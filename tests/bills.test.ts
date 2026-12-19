@@ -150,6 +150,24 @@ describe('comprovantes', () => {
   });
 });
 
+describe('aviso de conta paga', () => {
+  it('conta do casal paga por um: o outro recebe aviso; conta individual não avisa', async () => {
+    const { a, b } = await createCouple(ctx);
+    await a.post('/api/push/subscribe', SUB('ana'));
+    await b.post('/api/push/subscribe', SUB('bia'));
+    const id = (await a.post('/api/bills', { name: 'Luz', amountCents: 12000, dueDay: 10, shared: true, startMonth: M })).json().id;
+    await b.post(`/api/bills/${id}/months/${M}/pay`, {});
+    await new Promise((r) => setTimeout(r, 200));
+    expect(pushes()).toHaveLength(1);
+    expect(pushes()[0].endpoint).toContain('ana');
+    expect(pushes()[0].msg.title).toBe('Luz foi paga');
+    const ind = (await a.post('/api/bills', { name: 'Academia', amountCents: 9000, dueDay: 10, startMonth: M })).json().id;
+    await a.post(`/api/bills/${ind}/months/${M}/pay`, {});
+    await new Promise((r) => setTimeout(r, 200));
+    expect(pushes()).toHaveLength(1);
+  });
+});
+
 describe('avisos de vencimento e lembretes', () => {
   it('avisa X dias antes, no dia e atrasada; cada aviso uma vez só; conta paga não avisa', async () => {
     const { a, b } = await createCouple(ctx);

@@ -1,5 +1,5 @@
 import { generateVAPIDKeys, sendNotification } from 'web-push';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { appSettings, notificationLog, pushSubscriptions, users } from '../db/schema';
 import { sendOnce, layout, escapeHtml, type Mailer } from './email';
@@ -147,4 +147,26 @@ export async function securityAlert(
       ),
     },
   }).catch(deps.log);
+}
+
+/**
+ * Avisa a outra pessoa do casal (nunca quem fez) sobre algo de um item compartilhado,
+ * ex.: "Luz foi paga". Uma vez por referência. Não bloqueia a resposta.
+ */
+export function notifyPartner(
+  db: Db,
+  pusher: Pusher,
+  actor: { id: string; coupleId: string; displayName: string },
+  kind: string,
+  ref: string,
+  msg: PushMessage,
+  log?: (e: unknown) => void,
+) {
+  void (async () => {
+    const others = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.coupleId, actor.coupleId), ne(users.id, actor.id)));
+    for (const o of others) await pushOnce(db, pusher, { userId: o.id, kind, ref, msg }, log);
+  })().catch(log ?? (() => {}));
 }

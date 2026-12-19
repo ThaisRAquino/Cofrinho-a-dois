@@ -2,6 +2,8 @@ import { actorOf } from '../auth/apiKeys';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { importList, importSummary, itemError } from '../lib/importing';
 import { normBill, resolveOwner, sameText } from '../lib/assistantInput';
+import { notifyPartner } from '../lib/push';
+import { brl } from '../lib/money';
 import { z } from 'zod';
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { attachments, billMonths, bills } from '../db/schema';
@@ -324,6 +326,15 @@ export async function billRoutes(app: FastifyInstance) {
     if (u) {
       await logActivity(db, user.coupleId, actorOf(req), 'bill.paid', 'bill', b.id, { name: b.name, month: bm.month, amountCents: u.paidAmountCents }, onlyFor(b));
       changed(user);
+      // Conta do casal: a outra pessoa recebe aviso no celular.
+      if (b.shared) {
+        notifyPartner(db, app.deps.pusher, user, 'bill.paid', `${bm.id}:${u.version}`, {
+          title: `${b.name} foi paga`,
+          body: `${req.apiKeyId ? 'Assistente' : user.displayName} marcou como paga: ${brl(u.paidAmountCents ?? u.amountCents)}. Toque para ver o comprovante.`,
+          url: `/contas?mes=${bm.month}&conta=${b.id}`,
+          tag: `paga-${bm.id}`,
+        }, (e) => app.log.error(e, 'falha no aviso de pagamento'));
+      }
     }
     return { ok: true };
   });

@@ -1,6 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { importList, importSummary, itemError } from '../lib/importing';
 import { normCard, normPurchase, resolveOwner, sameText } from '../lib/assistantInput';
+import { notifyPartner } from '../lib/push';
+import { brl } from '../lib/money';
 import { z } from 'zod';
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { cardInvoices, cards, expenses, purchases } from '../db/schema';
@@ -264,6 +266,14 @@ export async function cardRoutes(app: FastifyInstance) {
     if (rows.length) {
       await logActivity(db, user.coupleId, actorOf(req), 'invoice.paid', 'card', c.id, { name: c.name, month: req.params.month, amountCents: values.paidAmountCents }, onlyFor(c));
       changed(user);
+      if (c.shared) {
+        notifyPartner(db, app.deps.pusher, user, 'invoice.paid', `${c.id}:${req.params.month}:${rows[0].id}:${Date.now()}`, {
+          title: `${c.kind === 'carne' ? 'Parcela' : 'Fatura'} ${c.name} paga`,
+          body: `${req.apiKeyId ? 'Assistente' : user.displayName} marcou como paga: ${brl(values.paidAmountCents)}.`,
+          url: `/parcelas?mes=${req.params.month}`,
+          tag: `fatura-paga-${c.id}-${req.params.month}`,
+        }, (e) => app.log.error(e, 'falha no aviso de pagamento'));
+      }
     }
     return { ok: true };
   });
