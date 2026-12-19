@@ -10,3 +10,5 @@ test-results/
 *.dump
 *.log
 .privacy-terms
+/test-results/
+/playwright-report/
