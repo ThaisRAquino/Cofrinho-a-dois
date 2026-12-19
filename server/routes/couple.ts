@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { and, count, desc, eq, gt, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, gt, isNull, lt, or } from 'drizzle-orm';
 import { activityLog, coupleInvites, users } from '../db/schema';
 import { requireUser } from '../auth/sessions';
 import { badRequest, conflict } from '../errors';
@@ -93,11 +93,11 @@ export async function coupleRoutes(app: FastifyInstance) {
 
   app.get('/api/activity', async (req) => {
     const user = requireUser(req);
-    const q = z.object({ limit: z.coerce.number().int().min(1).max(100).default(30) }).parse(req.query);
+    const q = z.object({ limit: z.coerce.number().int().min(1).max(100).default(30), before: z.coerce.number().int().positive().optional() }).parse(req.query);
     const rows = await db
       .select()
       .from(activityLog)
-      .where(eq(activityLog.coupleId, user.coupleId))
+      .where(and(eq(activityLog.coupleId, user.coupleId), or(isNull(activityLog.onlyUserId), eq(activityLog.onlyUserId, user.id)), q.before ? lt(activityLog.id, q.before) : undefined))
       .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
       .limit(q.limit);
     return {
@@ -108,6 +108,7 @@ export async function coupleRoutes(app: FastifyInstance) {
         action: r.action,
         entity: r.entity,
         entityId: r.entityId,
+        data: r.data,
         createdAt: r.createdAt,
       })),
     };

@@ -16,12 +16,22 @@ import { RealtimeHub } from './realtime';
 import { AppError } from './errors';
 import { SESSION_COOKIE, findSession, isLocked, setSessionCookie, touchActive, touchSession } from './auth/sessions';
 import { idempotencyKeys } from './db/schema';
+import { KEY_PREFIX, assistantAllowed, findApiKeyUser, keyPrefixOf } from './auth/apiKeys';
 import { authRoutes } from './routes/auth';
 import { profileRoutes } from './routes/profile';
 import { coupleRoutes } from './routes/couple';
 import { backupRoutes } from './routes/backups';
 import { pushRoutes } from './routes/push';
 import { lockRoutes } from './routes/lock';
+import { billRoutes, billMonthVisible } from './routes/bills';
+import { attachmentRoutes, registerAttachmentKind } from './routes/attachments';
+import { reminderRoutes } from './routes/reminders';
+import { goalRoutes } from './routes/goals';
+import { cardRoutes } from './routes/cards';
+import { expenseRoutes, expenseVisible } from './routes/expenses';
+import { incomeRoutes } from './routes/incomes';
+import { dashboardRoutes } from './routes/dashboard';
+import { assistantRoutes } from './routes/assistant';
 import { memoryPusher, type Pusher } from './lib/push';
 
 export interface AppDeps {
@@ -91,7 +101,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   await app.register(rateLimit, {
     global: true,
-    max: 300,
+    // Assistente: 60 pedidos por minuto por chave. App: 300 por minuto por aparelho/IP.
+    max: (req, key) => (key.startsWith('chave:') ? 60 : 300),
+    keyGenerator: (req) => {
+      const p = keyPrefixOf(req.headers.authorization);
+      return p ? `chave:${p}` : req.ip;
+    },
     timeWindow: '1 minute',
     errorResponseBuilder: () => ({
       statusCode: 429,
@@ -104,9 +119,24 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.decorateRequest('sessionId', null);
   app.decorateRequest('locked', false);
   app.decorateRequest('idempotencyKey', null);
+  app.decorateRequest('apiKeyId', null);
 
   // Sessão: lê o cookie, carrega a pessoa e renova a validade (sessão de 30 dias que não cai).
   app.addHook('onRequest', async (req, reply) => {
+    // Assistente (chave de API): sem cookie, só as ações liberadas.
+    const auth = req.headers.authorization;
+    if (auth && req.url.startsWith('/api/')) {
+      if (!auth.startsWith(`Bearer ${KEY_PREFIX}`)) throw new AppError(401, 'unauthorized', 'Chave inválida.');
+      const found = await findApiKeyUser(deps.db, auth);
+      if (!found) throw new AppError(401, 'unauthorized', 'Chave inválida ou revogada.');
+      if (!assistantAllowed(req.method, req.url)) throw new AppError(403, 'not_allowed', 'O assistente não tem permissão para isso.');
+      if (MUTATING.has(req.method) && !req.headers['idempotency-key']) {
+        throw new AppError(400, 'idempotency_required', 'Envie o cabeçalho Idempotency-Key (um identificador único por pedido).');
+      }
+      req.user = found.user;
+      req.apiKeyId = found.key.id;
+      return;
+    }
     const token = req.cookies[SESSION_COOKIE];
     if (!token) return;
     const found = await findSession(deps.db, token);
@@ -215,6 +245,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(backupRoutes);
   await app.register(pushRoutes);
   await app.register(lockRoutes);
+  registerAttachmentKind('bill_month', (db, user, id) => billMonthVisible(db, user, id));
+  await app.register(billRoutes);
+  await app.register(attachmentRoutes);
+  await app.register(reminderRoutes);
+  registerAttachmentKind('expense', (db, user, id) => expenseVisible(db, user, id));
+  await app.register(goalRoutes);
+  await app.register(cardRoutes);
+  await app.register(expenseRoutes);
+  await app.register(incomeRoutes);
+  await app.register(dashboardRoutes);
+  await app.register(assistantRoutes);
 
   // Tempo real: uma conexão por aparelho, agrupada por casal.
   app.get('/ws', { websocket: true }, (socket, req) => {

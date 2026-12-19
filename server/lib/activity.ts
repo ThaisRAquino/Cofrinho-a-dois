@@ -11,6 +11,7 @@ export async function logActivity(
   entity: string,
   entityId?: string | null,
   data?: unknown,
+  onlyUserId?: string | null,
 ) {
   await db.insert(activityLog).values({
     coupleId,
@@ -20,5 +21,6 @@ export async function logActivity(
     entity,
     entityId: entityId ?? null,
     data: data ?? null,
+    onlyUserId: onlyUserId ?? null,
   });
 }

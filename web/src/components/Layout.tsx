@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useOnline, useRealtime } from '../hooks';
 import { useEffect, useState } from 'react';
 import { Footer } from './Footer';
@@ -8,6 +8,10 @@ import { get } from '../api';
 export function Layout() {
   const online = useOnline();
   const live = useRealtime(true);
+  const location = useLocation();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [location.pathname]);
   const [toast, setToast] = useState<string | null>(null);
 
   // Enquanto a pessoa está mexendo no app, avisa o servidor (senão ele bloqueia depois de alguns minutos parado).
@@ -49,6 +53,18 @@ export function Layout() {
         <NavLink to="/" end className={({ isActive }) => (isActive ? 'ativo' : '')}>
           <span className="icone" aria-hidden>🏠</span>
           Início
+        </NavLink>
+        <NavLink to="/contas" className={({ isActive }) => (isActive ? 'ativo' : '')}>
+          <span className="icone" aria-hidden>🧾</span>
+          Contas
+        </NavLink>
+        <NavLink to="/gastos" className={({ isActive }) => (isActive || location.pathname === '/entradas' ? 'ativo' : '')}>
+          <span className="icone" aria-hidden>🛒</span>
+          Gastos
+        </NavLink>
+        <NavLink to="/metas" className={({ isActive }) => (isActive ? 'ativo' : '')}>
+          <span className="icone" aria-hidden>🪙</span>
+          Metas
         </NavLink>
         <NavLink to="/perfil" className={({ isActive }) => (isActive ? 'ativo' : '')}>
           <span className="icone" aria-hidden>💜</span>

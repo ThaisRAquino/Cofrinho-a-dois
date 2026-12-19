@@ -1,0 +1,305 @@
+import { actorOf } from '../auth/apiKeys';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { and, eq, inArray, isNull, or } from 'drizzle-orm';
+import { attachments, billMonths, bills } from '../db/schema';
+import type { Db } from '../db/client';
+import { requireUser, type SessionUser } from '../auth/sessions';
+import { badRequest, conflict, notFound } from '../errors';
+import { logActivity } from '../lib/activity';
+import { assertOwner, assertVisible, canSee, CATEGORIAS, FORMAS_PAGAMENTO, onlyFor, patchOf } from '../lib/items';
+import { DATE_RE, MONTH_RE, dueDateIn, monthDiff, spMonth, spToday } from '../lib/time';
+
+type Bill = typeof bills.$inferSelect;
+type BillMonth = typeof billMonths.$inferSelect;
+
+const cents = z.number().int('Valor inválido.').min(0, 'Valor inválido.').max(100_000_000, 'Valor alto demais.');
+const month = z.string().regex(MONTH_RE, 'Mês inválido.');
+
+const billInput = z.object({
+  name: z.string().trim().min(1, 'Dê um nome para a conta.').max(60, 'Nome com até 60 letras.'),
+  amountCents: cents,
+  dueDay: z.number().int().min(1, 'Dia de 1 a 31.').max(31, 'Dia de 1 a 31.'),
+  category: z.enum(CATEGORIAS).default('outros'),
+  paymentMethod: z.enum(FORMAS_PAGAMENTO).default('boleto'),
+  shared: z.boolean().default(false),
+  remindDaysBefore: z.number().int().min(0).max(15).default(2),
+  startMonth: month.optional(),
+  endMonth: month.nullable().optional(),
+  notes: z.string().trim().max(300).nullable().optional(),
+});
+
+/** A conta vale para este mês? (começou, não terminou e não foi arquivada antes) */
+export function activeIn(b: Bill, m: string) {
+  if (monthDiff(b.startMonth, m) < 0) return false;
+  if (b.endMonth && monthDiff(m, b.endMonth) < 0) return false;
+  if (b.archivedAt && monthDiff(spMonth(b.archivedAt), m) > 0) return false;
+  return true;
+}
+
+/** Cria (se ainda não existir) o registro da conta naquele mês. Nunca duplica (único por conta+mês). */
+export async function ensureMonths(db: Db, list: Bill[], m: string) {
+  const need = list.filter((b) => activeIn(b, m));
+  if (need.length === 0) return [];
+  await db
+    .insert(billMonths)
+    .values(need.map((b) => ({ billId: b.id, month: m, amountCents: b.amountCents, dueDate: dueDateIn(m, b.dueDay) })))
+    .onConflictDoNothing();
+  return db
+    .select()
+    .from(billMonths)
+    .where(and(eq(billMonths.month, m), inArray(billMonths.billId, need.map((b) => b.id))));
+}
+
+export type BillStatus = 'paga' | 'atrasada' | 'vence_hoje' | 'a_vencer';
+export function statusOf(bm: Pick<BillMonth, 'paidAt' | 'dueDate'>, today = spToday()): BillStatus {
+  if (bm.paidAt) return 'paga';
+  if (bm.dueDate < today) return 'atrasada';
+  if (bm.dueDate === today) return 'vence_hoje';
+  return 'a_vencer';
+}
+
+/** Contas que a pessoa pode ver (dela + do casal). */
+export function visibleBills(db: Db, user: SessionUser) {
+  return db
+    .select()
+    .from(bills)
+    .where(and(eq(bills.coupleId, user.coupleId), or(eq(bills.ownerId, user.id), eq(bills.shared, true))));
+}
+
+function view(b: Bill, bm: BillMonth | undefined, files: (typeof attachments.$inferSelect)[], today: string) {
+  return {
+    id: b.id,
+    name: b.name,
+    ownerId: b.ownerId,
+    shared: b.shared,
+    category: b.category,
+    paymentMethod: b.paymentMethod,
+    dueDay: b.dueDay,
+    defaultAmountCents: b.amountCents,
+    remindDaysBefore: b.remindDaysBefore,
+    startMonth: b.startMonth,
+    endMonth: b.endMonth,
+    notes: b.notes,
+    archived: !!b.archivedAt,
+    version: b.version,
+    month: bm && {
+      id: bm.id,
+      month: bm.month,
+      amountCents: bm.amountCents,
+      dueDate: bm.dueDate,
+      paidAt: bm.paidAt,
+      paidBy: bm.paidBy,
+      paidAmountCents: bm.paidAmountCents,
+      status: statusOf(bm, today),
+      version: bm.version,
+      attachments: files
+        .filter((f) => f.refId === bm.id)
+        .map((f) => ({ id: f.id, name: f.name, contentType: f.contentType, size: f.size, createdAt: f.createdAt })),
+    },
+  };
+}
+
+export async function billRoutes(app: FastifyInstance) {
+  const { db, hub } = app.deps;
+  const changed = (user: SessionUser) => hub.publish(user.coupleId, { type: 'bills.changed', by: user.id });
+
+  async function load(user: SessionUser, id: string) {
+    if (!z.uuid().safeParse(id).success) throw notFound('Conta não encontrada.');
+    const [b] = await db.select().from(bills).where(eq(bills.id, id));
+    return assertVisible(b, user, 'Conta') as Bill;
+  }
+
+  /** Lista do mês: cada conta com o valor, vencimento e situação daquele mês. */
+  app.get('/api/bills', async (req) => {
+    const user = requireUser(req);
+    const q = z.object({ month: month.optional() }).parse(req.query);
+    const m = q.month ?? spMonth();
+    const all = await visibleBills(db, user);
+    const rows = await ensureMonths(db, all, m);
+    const byBill = new Map(rows.map((r) => [r.billId, r]));
+    const files = rows.length
+      ? await db
+          .select()
+          .from(attachments)
+          .where(and(eq(attachments.kind, 'bill_month'), inArray(attachments.refId, rows.map((r) => r.id)), isNull(attachments.deletedAt)))
+      : [];
+    const today = spToday();
+    const items = all
+      .filter((b) => byBill.has(b.id))
+      .map((b) => view(b, byBill.get(b.id), files, today))
+      .sort((a, b) => (a.month!.dueDate < b.month!.dueDate ? -1 : a.month!.dueDate > b.month!.dueDate ? 1 : a.name.localeCompare(b.name)));
+    const total = items.reduce((s, i) => s + i.month!.amountCents, 0);
+    const paid = items.filter((i) => i.month!.paidAt).reduce((s, i) => s + (i.month!.paidAmountCents ?? i.month!.amountCents), 0);
+    const pending = items.filter((i) => !i.month!.paidAt).reduce((s, i) => s + i.month!.amountCents, 0);
+    return {
+      month: m,
+      today,
+      items,
+      totals: { totalCents: total, paidCents: paid, pendingCents: pending, count: items.length, paidCount: items.filter((i) => i.month!.paidAt).length },
+      archived: all.filter((b) => b.archivedAt).map((b) => ({ id: b.id, name: b.name })),
+    };
+  });
+
+  app.post('/api/bills', async (req, reply) => {
+    const user = requireUser(req);
+    const body = billInput.parse(req.body);
+    const start = body.startMonth ?? spMonth();
+    if (body.endMonth && monthDiff(start, body.endMonth) < 0) throw badRequest('O mês final precisa ser depois do início.');
+    const [b] = await db
+      .insert(bills)
+      .values({
+        coupleId: user.coupleId,
+        ownerId: user.id,
+        createdBy: user.id,
+        name: body.name,
+        amountCents: body.amountCents,
+        dueDay: body.dueDay,
+        category: body.category,
+        paymentMethod: body.paymentMethod,
+        shared: body.shared,
+        remindDaysBefore: body.remindDaysBefore,
+        startMonth: start,
+        endMonth: body.endMonth ?? null,
+        notes: body.notes ?? null,
+      })
+      .returning();
+    await logActivity(db, user.coupleId, actorOf(req), 'bill.created', 'bill', b.id, { name: b.name, amountCents: b.amountCents }, onlyFor(b));
+    changed(user);
+    return reply.code(201).send({ id: b.id });
+  });
+
+  /** Muda a conta (vale deste mês em diante; meses já pagos não mudam). */
+  app.patch<{ Params: { id: string } }>('/api/bills/:id', async (req) => {
+    const user = requireUser(req);
+    const b = await load(user, req.params.id);
+    const body = patchOf(billInput).extend({ version: z.number().int() }).parse(req.body);
+    if (body.shared !== undefined && body.shared !== b.shared) assertOwner(b, user);
+    const [u] = await db
+      .update(bills)
+      .set({
+        ...(body.name !== undefined && { name: body.name }),
+        ...(body.amountCents !== undefined && { amountCents: body.amountCents }),
+        ...(body.dueDay !== undefined && { dueDay: body.dueDay }),
+        ...(body.category !== undefined && { category: body.category }),
+        ...(body.paymentMethod !== undefined && { paymentMethod: body.paymentMethod }),
+        ...(body.shared !== undefined && { shared: body.shared }),
+        ...(body.remindDaysBefore !== undefined && { remindDaysBefore: body.remindDaysBefore }),
+        ...(body.endMonth !== undefined && { endMonth: body.endMonth }),
+        ...(body.notes !== undefined && { notes: body.notes }),
+        version: body.version + 1,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(bills.id, b.id), eq(bills.version, body.version)))
+      .returning();
+    if (!u) throw conflict('stale', 'Essa conta foi alterada em outro aparelho. Atualizamos a tela com o mais recente.');
+    // Meses ainda não pagos, deste mês em diante, acompanham o novo valor/vencimento.
+    if (body.amountCents !== undefined || body.dueDay !== undefined) {
+      const open = await db.select().from(billMonths).where(and(eq(billMonths.billId, b.id), isNull(billMonths.paidAt)));
+      const cur = spMonth();
+      for (const bm of open) {
+        if (monthDiff(cur, bm.month) < 0) continue;
+        await db
+          .update(billMonths)
+          .set({
+            ...(body.amountCents !== undefined && { amountCents: u.amountCents }),
+            ...(body.dueDay !== undefined && { dueDate: dueDateIn(bm.month, u.dueDay) }),
+            version: bm.version + 1,
+            updatedAt: new Date(),
+          })
+          .where(eq(billMonths.id, bm.id));
+      }
+    }
+    await logActivity(db, user.coupleId, actorOf(req), 'bill.updated', 'bill', b.id, { name: u.name }, onlyFor(u));
+    changed(user);
+    return { ok: true, version: u.version };
+  });
+
+  /** "Excluir" arquiva: some dos próximos meses, mas o histórico fica. */
+  app.delete<{ Params: { id: string } }>('/api/bills/:id', async (req) => {
+    const user = requireUser(req);
+    const b = await load(user, req.params.id);
+    if (!b.archivedAt) {
+      await db.update(bills).set({ archivedAt: new Date(), version: b.version + 1, updatedAt: new Date() }).where(eq(bills.id, b.id));
+      // Meses futuros ainda não pagos deixam de existir na lista.
+      const cur = spMonth();
+      const future = await db.select().from(billMonths).where(and(eq(billMonths.billId, b.id), isNull(billMonths.paidAt)));
+      const ids = future.filter((bm) => monthDiff(cur, bm.month) > 0).map((bm) => bm.id);
+      if (ids.length) await db.delete(billMonths).where(inArray(billMonths.id, ids));
+      await logActivity(db, user.coupleId, actorOf(req), 'bill.archived', 'bill', b.id, { name: b.name }, onlyFor(b));
+      changed(user);
+    }
+    return { ok: true };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/bills/:id/restore', async (req) => {
+    const user = requireUser(req);
+    const b = await load(user, req.params.id);
+    await db.update(bills).set({ archivedAt: null, version: b.version + 1, updatedAt: new Date() }).where(eq(bills.id, b.id));
+    changed(user);
+    return { ok: true };
+  });
+
+  async function loadMonth(user: SessionUser, id: string, m: string) {
+    const b = await load(user, id);
+    if (!MONTH_RE.test(m)) throw badRequest('Mês inválido.');
+    const [bm] = await ensureMonths(db, [b], m);
+    if (!bm) throw notFound('Essa conta não existe nesse mês.');
+    return { b, bm };
+  }
+
+  /** Valor só deste mês (ex.: conta de luz que veio diferente). */
+  app.patch<{ Params: { id: string; month: string } }>('/api/bills/:id/months/:month', async (req) => {
+    const user = requireUser(req);
+    const { b, bm } = await loadMonth(user, req.params.id, req.params.month);
+    const body = z.object({ amountCents: cents, version: z.number().int() }).parse(req.body);
+    const [u] = await db
+      .update(billMonths)
+      .set({ amountCents: body.amountCents, version: body.version + 1, updatedAt: new Date() })
+      .where(and(eq(billMonths.id, bm.id), eq(billMonths.version, body.version)))
+      .returning();
+    if (!u) throw conflict('stale', 'Essa conta foi alterada em outro aparelho. Atualizamos a tela.');
+    await logActivity(db, user.coupleId, actorOf(req), 'bill.month_amount', 'bill', b.id, { name: b.name, month: bm.month, amountCents: body.amountCents }, onlyFor(b));
+    changed(user);
+    return { ok: true };
+  });
+
+  app.post<{ Params: { id: string; month: string } }>('/api/bills/:id/months/:month/pay', async (req) => {
+    const user = requireUser(req);
+    const { b, bm } = await loadMonth(user, req.params.id, req.params.month);
+    const body = z
+      .object({ paidAmountCents: cents.optional(), paidAt: z.string().regex(DATE_RE, 'Data inválida.').optional() })
+      .parse(req.body ?? {});
+    if (bm.paidAt) return { ok: true, alreadyPaid: true };
+    const paidAt = body.paidAt ?? spToday();
+    const [u] = await db
+      .update(billMonths)
+      .set({ paidAt, paidBy: user.id, paidAmountCents: body.paidAmountCents ?? bm.amountCents, version: bm.version + 1, updatedAt: new Date() })
+      .where(and(eq(billMonths.id, bm.id), isNull(billMonths.paidAt)))
+      .returning();
+    if (u) {
+      await logActivity(db, user.coupleId, actorOf(req), 'bill.paid', 'bill', b.id, { name: b.name, month: bm.month, amountCents: u.paidAmountCents }, onlyFor(b));
+      changed(user);
+    }
+    return { ok: true };
+  });
+
+  app.post<{ Params: { id: string; month: string } }>('/api/bills/:id/months/:month/unpay', async (req) => {
+    const user = requireUser(req);
+    const { b, bm } = await loadMonth(user, req.params.id, req.params.month);
+    if (!bm.paidAt) return { ok: true };
+    await db
+      .update(billMonths)
+      .set({ paidAt: null, paidBy: null, paidAmountCents: null, version: bm.version + 1, updatedAt: new Date() })
+      .where(eq(billMonths.id, bm.id));
+    await logActivity(db, user.coupleId, actorOf(req), 'bill.unpaid', 'bill', b.id, { name: b.name, month: bm.month }, onlyFor(b));
+    changed(user);
+    return { ok: true };
+  });
+}
+
+/** Para os comprovantes: a pessoa pode ver este mês de conta? */
+export async function billMonthVisible(db: Db, user: SessionUser, billMonthId: string) {
+  const [row] = await db.select({ b: bills }).from(billMonths).innerJoin(bills, eq(bills.id, billMonths.billId)).where(eq(billMonths.id, billMonthId));
+  return !!row && canSee(row.b, user) ? row.b : null;
+}

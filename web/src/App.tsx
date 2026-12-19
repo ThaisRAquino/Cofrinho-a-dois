@@ -14,6 +14,13 @@ import { Invite } from './pages/Invite';
 import { Forgot, ResetPassword } from './pages/Password';
 import { Home } from './pages/Home';
 import { Profile } from './pages/Profile';
+import { Bills } from './pages/Bills';
+import { Reminders } from './pages/Reminders';
+import { Updates } from './pages/Updates';
+import { GoalDetail, Goals } from './pages/Goals';
+import { Cards } from './pages/Cards';
+import { Expenses } from './pages/Expenses';
+import { Incomes } from './pages/Incomes';
 
 function Private({ children }: { children: ReactElement }) {
   const me = useMe();
@@ -50,6 +57,14 @@ export function App() {
       >
         <Route index element={<Home />} />
         <Route path="/perfil" element={<Profile />} />
+        <Route path="/perfil/atualizacoes" element={<Updates />} />
+        <Route path="/contas" element={<Bills />} />
+        <Route path="/lembretes" element={<Reminders />} />
+        <Route path="/metas" element={<Goals />} />
+        <Route path="/metas/:id" element={<GoalDetail />} />
+        <Route path="/parcelas" element={<Cards />} />
+        <Route path="/gastos" element={<Expenses />} />
+        <Route path="/entradas" element={<Incomes />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

@@ -1,0 +1,359 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { and, eq, inArray, isNull, or } from 'drizzle-orm';
+import { cardInvoices, cards, expenses, purchases } from '../db/schema';
+import type { Db } from '../db/client';
+import { requireUser, type SessionUser } from '../auth/sessions';
+import { actorOf } from '../auth/apiKeys';
+import { badRequest, conflict, notFound } from '../errors';
+import { logActivity } from '../lib/activity';
+import { assertOwner, assertVisible, canSee, CATEGORIAS, onlyFor, patchOf } from '../lib/items';
+import { invoiceMonthFor, parcelIn, remainingAfter } from '../lib/finance';
+import { addMonths, DATE_RE, dueDateIn, MONTH_RE, spMonth, spToday } from '../lib/time';
+
+type Card = typeof cards.$inferSelect;
+type Purchase = typeof purchases.$inferSelect;
+
+const cents = z.number().int('Valor inválido.').min(1, 'Informe o valor.').max(100_000_000, 'Valor alto demais.');
+const day = z.number().int().min(1, 'Dia de 1 a 31.').max(31, 'Dia de 1 a 31.');
+
+const cardInput = z.object({
+  name: z.string().trim().min(1, 'Dê um nome para o cartão.').max(40, 'Nome com até 40 letras.'),
+  closingDay: day,
+  dueDay: day,
+  limitCents: z.number().int().min(0).max(100_000_000).nullable().optional(),
+  shared: z.boolean().default(false),
+  remindDaysBefore: z.number().int().min(0).max(15).default(3),
+});
+
+export function visibleCards(db: Db, user: SessionUser) {
+  return db
+    .select()
+    .from(cards)
+    .where(and(eq(cards.coupleId, user.coupleId), or(eq(cards.ownerId, user.id), eq(cards.shared, true))));
+}
+
+/** Compras ativas dos cartões que a pessoa vê. */
+export async function visiblePurchases(db: Db, user: SessionUser, cardList?: Card[]) {
+  const list = cardList ?? (await visibleCards(db, user));
+  if (!list.length) return { cards: list, purchases: [] as Purchase[] };
+  const ps = await db
+    .select()
+    .from(purchases)
+    .where(and(inArray(purchases.cardId, list.map((c) => c.id)), isNull(purchases.deletedAt)));
+  return { cards: list, purchases: ps };
+}
+
+/** Faturas de um mês: total por cartão (soma das parcelas que caem nele) e se já foi paga. */
+export async function invoicesFor(db: Db, cardList: Card[], ps: Purchase[], month: string) {
+  const paid = cardList.length
+    ? await db
+        .select()
+        .from(cardInvoices)
+        .where(and(eq(cardInvoices.month, month), inArray(cardInvoices.cardId, cardList.map((c) => c.id))))
+    : [];
+  return cardList
+    .map((c) => {
+      const items = ps
+        .filter((p) => p.cardId === c.id)
+        .map((p) => ({ p, parcel: parcelIn(p, month) }))
+        .filter((x) => x.parcel)
+        .map(({ p, parcel }) => ({
+          purchaseId: p.id,
+          description: p.description,
+          category: p.category,
+          number: parcel!.number,
+          of: p.installments,
+          amountCents: parcel!.amountCents,
+        }));
+      const inv = paid.find((x) => x.cardId === c.id);
+      const totalCents = items.reduce((s, i) => s + i.amountCents, 0);
+      return {
+        cardId: c.id,
+        cardName: c.name,
+        ownerId: c.ownerId,
+        shared: c.shared,
+        archived: !!c.archivedAt,
+        month,
+        dueDate: dueDateIn(month, c.dueDay),
+        totalCents,
+        paidAt: inv?.paidAt ?? null,
+        paidBy: inv?.paidBy ?? null,
+        paidAmountCents: inv?.paidAmountCents ?? null,
+        items: items.sort((a, b) => b.amountCents - a.amountCents),
+      };
+    })
+    .filter((i) => i.totalCents > 0 || !i.archived);
+}
+
+export function purchaseView(p: Purchase, month = spMonth()) {
+  const r = remainingAfter(p, month);
+  const cur = parcelIn(p, month);
+  return {
+    id: p.id,
+    cardId: p.cardId,
+    ownerId: p.ownerId,
+    description: p.description,
+    category: p.category,
+    totalCents: p.totalCents,
+    installments: p.installments,
+    firstMonth: p.firstMonth,
+    lastMonth: r.lastMonth,
+    purchaseDate: p.purchaseDate,
+    currentNumber: cur?.number ?? null,
+    currentAmountCents: cur?.amountCents ?? null,
+    monthsLeft: r.left, // depois deste mês
+    remainingCents: r.remainingCents,
+    finished: addMonths(r.lastMonth, 0) < month,
+    version: p.version,
+  };
+}
+
+export async function cardRoutes(app: FastifyInstance) {
+  const { db, hub } = app.deps;
+  const changed = (user: SessionUser) => hub.publish(user.coupleId, { type: 'cards.changed', by: user.id });
+
+  async function loadCard(user: SessionUser, id: string) {
+    if (!z.uuid().safeParse(id).success) throw notFound('Cartão não encontrado.');
+    const [c] = await db.select().from(cards).where(eq(cards.id, id));
+    return assertVisible(c, user, 'Cartão') as Card;
+  }
+  async function loadPurchase(user: SessionUser, id: string) {
+    if (!z.uuid().safeParse(id).success) throw notFound('Compra não encontrada.');
+    const [row] = await db.select({ p: purchases, c: cards }).from(purchases).innerJoin(cards, eq(cards.id, purchases.cardId)).where(eq(purchases.id, id));
+    if (!row || row.p.deletedAt || !canSee(row.c, user)) throw notFound('Compra não encontrada.');
+    return row;
+  }
+
+  /** Cartões com a fatura do mês. */
+  app.get('/api/cards', async (req) => {
+    const user = requireUser(req);
+    const q = z.object({ month: z.string().regex(MONTH_RE).optional() }).parse(req.query);
+    const m = q.month ?? spMonth();
+    const { cards: list, purchases: ps } = await visiblePurchases(db, user);
+    const invoices = await invoicesFor(db, list, ps, m);
+    return {
+      month: m,
+      cards: list.map((c) => ({
+        id: c.id,
+        name: c.name,
+        closingDay: c.closingDay,
+        dueDay: c.dueDay,
+        limitCents: c.limitCents,
+        ownerId: c.ownerId,
+        shared: c.shared,
+        remindDaysBefore: c.remindDaysBefore,
+        archived: !!c.archivedAt,
+        version: c.version,
+        // Limite comprometido: tudo que ainda falta pagar, desta fatura em diante.
+        usedCents: ps.filter((p) => p.cardId === c.id).reduce((s, p) => s + remainingAfter(p, addMonths(m, -1)).remainingCents, 0),
+      })),
+      invoices,
+      totalCents: invoices.reduce((s, i) => s + i.totalCents, 0),
+    };
+  });
+
+  app.post('/api/cards', async (req, reply) => {
+    const user = requireUser(req);
+    const b = cardInput.parse(req.body);
+    const [c] = await db
+      .insert(cards)
+      .values({ coupleId: user.coupleId, ownerId: user.id, ...b, limitCents: b.limitCents ?? null })
+      .returning();
+    await logActivity(db, user.coupleId, actorOf(req), 'card.created', 'card', c.id, { name: c.name }, onlyFor(c));
+    changed(user);
+    return reply.code(201).send({ id: c.id });
+  });
+
+  app.patch<{ Params: { id: string } }>('/api/cards/:id', async (req) => {
+    const user = requireUser(req);
+    const c = await loadCard(user, req.params.id);
+    const b = patchOf(cardInput).extend({ version: z.number().int() }).parse(req.body);
+    if (b.shared !== undefined && b.shared !== c.shared) assertOwner(c, user);
+    const [u] = await db
+      .update(cards)
+      .set({
+        ...(b.name !== undefined && { name: b.name }),
+        ...(b.closingDay !== undefined && { closingDay: b.closingDay }),
+        ...(b.dueDay !== undefined && { dueDay: b.dueDay }),
+        ...(b.limitCents !== undefined && { limitCents: b.limitCents }),
+        ...(b.shared !== undefined && { shared: b.shared }),
+        ...(b.remindDaysBefore !== undefined && { remindDaysBefore: b.remindDaysBefore }),
+        version: b.version + 1,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(cards.id, c.id), eq(cards.version, b.version)))
+      .returning();
+    if (!u) throw conflict('stale', 'Esse cartão foi alterado em outro aparelho. Atualizamos a tela.');
+    // Gastos no crédito seguem a visibilidade do cartão.
+    if (b.shared !== undefined) {
+      const ps = await db.select({ id: purchases.id }).from(purchases).where(eq(purchases.cardId, c.id));
+      if (ps.length) await db.update(expenses).set({ shared: u.shared }).where(inArray(expenses.purchaseId, ps.map((p) => p.id)));
+    }
+    await logActivity(db, user.coupleId, actorOf(req), 'card.updated', 'card', c.id, { name: u.name }, onlyFor(u));
+    changed(user);
+    return { ok: true, version: u.version };
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/cards/:id', async (req) => {
+    const user = requireUser(req);
+    const c = await loadCard(user, req.params.id);
+    assertOwner(c, user);
+    if (!c.archivedAt) {
+      await db.update(cards).set({ archivedAt: new Date(), version: c.version + 1 }).where(eq(cards.id, c.id));
+      await logActivity(db, user.coupleId, actorOf(req), 'card.archived', 'card', c.id, { name: c.name }, onlyFor(c));
+      changed(user);
+    }
+    return { ok: true };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/cards/:id/restore', async (req) => {
+    const user = requireUser(req);
+    const c = await loadCard(user, req.params.id);
+    await db.update(cards).set({ archivedAt: null, version: c.version + 1 }).where(eq(cards.id, c.id));
+    changed(user);
+    return { ok: true };
+  });
+
+  app.post<{ Params: { id: string; month: string } }>('/api/cards/:id/invoices/:month/pay', async (req) => {
+    const user = requireUser(req);
+    const c = await loadCard(user, req.params.id);
+    if (!MONTH_RE.test(req.params.month)) throw badRequest('Mês inválido.');
+    const b = z.object({ paidAmountCents: z.number().int().min(0).optional(), paidAt: z.string().regex(DATE_RE).optional() }).parse(req.body ?? {});
+    const { purchases: ps } = await visiblePurchases(db, user, [c]);
+    const [inv] = await invoicesFor(db, [c], ps, req.params.month);
+    const values = { paidAt: b.paidAt ?? spToday(), paidBy: user.id, paidAmountCents: b.paidAmountCents ?? inv?.totalCents ?? 0 };
+    const rows = await db
+      .insert(cardInvoices)
+      .values({ cardId: c.id, month: req.params.month, ...values })
+      .onConflictDoUpdate({ target: [cardInvoices.cardId, cardInvoices.month], set: values, setWhere: isNull(cardInvoices.paidAt) })
+      .returning();
+    if (rows.length) {
+      await logActivity(db, user.coupleId, actorOf(req), 'invoice.paid', 'card', c.id, { name: c.name, month: req.params.month, amountCents: values.paidAmountCents }, onlyFor(c));
+      changed(user);
+    }
+    return { ok: true };
+  });
+
+  app.post<{ Params: { id: string; month: string } }>('/api/cards/:id/invoices/:month/unpay', async (req) => {
+    const user = requireUser(req);
+    const c = await loadCard(user, req.params.id);
+    await db
+      .update(cardInvoices)
+      .set({ paidAt: null, paidBy: null, paidAmountCents: null })
+      .where(and(eq(cardInvoices.cardId, c.id), eq(cardInvoices.month, req.params.month)));
+    await logActivity(db, user.coupleId, actorOf(req), 'invoice.unpaid', 'card', c.id, { name: c.name, month: req.params.month }, onlyFor(c));
+    changed(user);
+    return { ok: true };
+  });
+
+  /** Todas as compras parceladas, com quantas parcelas faltam, e o mapa dos próximos 12 meses. */
+  app.get('/api/purchases', async (req) => {
+    const user = requireUser(req);
+    const m = spMonth();
+    const { cards: list, purchases: ps } = await visiblePurchases(db, user);
+    const items = ps.map((p) => purchaseView(p, m)).sort((a, b) => a.lastMonth.localeCompare(b.lastMonth));
+    const map = Array.from({ length: 12 }, (_, i) => {
+      const mm = addMonths(m, i);
+      const perCard = list.map((c) => ({
+        cardId: c.id,
+        totalCents: ps.filter((p) => p.cardId === c.id).reduce((s, p) => s + (parcelIn(p, mm)?.amountCents ?? 0), 0),
+      }));
+      return { month: mm, totalCents: perCard.reduce((s, x) => s + x.totalCents, 0), perCard, ending: ps.filter((p) => addMonths(p.firstMonth, p.installments - 1) === mm).length };
+    });
+    return { month: m, items, map };
+  });
+
+  const purchaseInput = z.object({
+    cardId: z.uuid('Escolha o cartão.'),
+    description: z.string().trim().min(1, 'Descreva a compra.').max(80, 'Até 80 letras.'),
+    totalCents: cents.optional(),
+    installmentCents: cents.optional(),
+    installments: z.number().int().min(1).max(72, 'No máximo 72 parcelas.'),
+    category: z.enum(CATEGORIAS).default('outros'),
+    purchaseDate: z.string().regex(DATE_RE, 'Data inválida.').optional(),
+    /** Para compras antigas: qual parcela cai na fatura deste mês (ex.: 4 de 10). */
+    currentInstallment: z.number().int().min(1).optional(),
+  });
+
+  app.post('/api/purchases', async (req, reply) => {
+    const user = requireUser(req);
+    const b = purchaseInput.parse(req.body);
+    const [c] = await db.select().from(cards).where(eq(cards.id, b.cardId));
+    const card = assertVisible(c, user, 'Cartão') as Card;
+    if (card.archivedAt) throw badRequest('Esse cartão está arquivado.');
+    const total = b.totalCents ?? (b.installmentCents ? b.installmentCents * b.installments : undefined);
+    if (!total) throw badRequest('Informe o valor total ou o valor da parcela.');
+    if (b.currentInstallment && b.currentInstallment > b.installments) throw badRequest('A parcela atual não pode passar do total de parcelas.');
+    const firstMonth = b.currentInstallment
+      ? addMonths(spMonth(), -(b.currentInstallment - 1))
+      : invoiceMonthFor(b.purchaseDate ?? spToday(), card.closingDay, card.dueDay);
+    const [p] = await db
+      .insert(purchases)
+      .values({
+        coupleId: user.coupleId,
+        cardId: card.id,
+        ownerId: user.id,
+        description: b.description,
+        totalCents: total,
+        installments: b.installments,
+        firstMonth,
+        category: b.category,
+        purchaseDate: b.purchaseDate ?? (b.currentInstallment ? null : spToday()),
+      })
+      .returning();
+    await logActivity(db, user.coupleId, actorOf(req), 'purchase.created', 'purchase', p.id, { name: p.description, amountCents: total, installments: p.installments }, onlyFor(card));
+    changed(user);
+    hub.publish(user.coupleId, { type: 'expenses.changed', by: user.id });
+    return reply.code(201).send({ id: p.id, firstMonth });
+  });
+
+  app.patch<{ Params: { id: string } }>('/api/purchases/:id', async (req) => {
+    const user = requireUser(req);
+    const { p, c } = await loadPurchase(user, req.params.id);
+    const b = z
+      .object({
+        description: z.string().trim().min(1).max(80).optional(),
+        totalCents: cents.optional(),
+        installments: z.number().int().min(1).max(72).optional(),
+        category: z.enum(CATEGORIAS).optional(),
+        firstMonth: z.string().regex(MONTH_RE).optional(),
+        version: z.number().int(),
+      })
+      .parse(req.body);
+    const [u] = await db
+      .update(purchases)
+      .set({
+        ...(b.description !== undefined && { description: b.description }),
+        ...(b.totalCents !== undefined && { totalCents: b.totalCents }),
+        ...(b.installments !== undefined && { installments: b.installments }),
+        ...(b.category !== undefined && { category: b.category }),
+        ...(b.firstMonth !== undefined && { firstMonth: b.firstMonth }),
+        version: b.version + 1,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(purchases.id, p.id), eq(purchases.version, b.version)))
+      .returning();
+    if (!u) throw conflict('stale', 'Essa compra foi alterada em outro aparelho. Atualizamos a tela.');
+    // O gasto ligado acompanha (descrição, valor, categoria).
+    await db
+      .update(expenses)
+      .set({ description: u.description, amountCents: u.totalCents, category: u.category, updatedAt: new Date() })
+      .where(eq(expenses.purchaseId, p.id));
+    await logActivity(db, user.coupleId, actorOf(req), 'purchase.updated', 'purchase', p.id, { name: u.description }, onlyFor(c));
+    changed(user);
+    hub.publish(user.coupleId, { type: 'expenses.changed', by: user.id });
+    return { ok: true, version: u.version };
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/purchases/:id', async (req) => {
+    const user = requireUser(req);
+    const { p, c } = await loadPurchase(user, req.params.id);
+    await db.update(purchases).set({ deletedAt: new Date(), version: p.version + 1 }).where(eq(purchases.id, p.id));
+    await db.update(expenses).set({ deletedAt: new Date() }).where(and(eq(expenses.purchaseId, p.id), isNull(expenses.deletedAt)));
+    await logActivity(db, user.coupleId, actorOf(req), 'purchase.deleted', 'purchase', p.id, { name: p.description }, onlyFor(c));
+    changed(user);
+    hub.publish(user.coupleId, { type: 'expenses.changed', by: user.id });
+    return { ok: true };
+  });
+}

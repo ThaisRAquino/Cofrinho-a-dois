@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Cropper, { type Area } from 'react-easy-crop';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { AssistantKeys } from '../components/AssistantKeys';
 import { ApiError, del, get, patch, post, put } from '../api';
 import { useMe } from '../hooks';
 import { aplicarTema, type Tema } from '../theme';
@@ -612,12 +613,27 @@ export function Profile() {
       </form>
 
       {!me.partner && <InviteCard />}
+      <nav className="cartao" aria-label="Mais opções">
+        <Link className="atalho" to="/perfil/atualizacoes">
+          <span aria-hidden>🕓</span>
+          <b>Atualizações do sistema</b>
+        </Link>
+        <Link className="atalho" to="/lembretes">
+          <span aria-hidden>⏰</span>
+          <b>Lembretes programados</b>
+        </Link>
+        <Link className="atalho" to="/entradas">
+          <span aria-hidden>💰</span>
+          <b>Entradas de dinheiro</b>
+        </Link>
+      </nav>
       <InstallApp />
       <Biometric />
       <Notifications />
       <ThemeChooser />
       <ChangePassword />
       <Sessions />
+      <AssistantKeys />
       {!me.user.isDemo && <DataSafety />}
 
       <button className="botao perigo" onClick={logout}>

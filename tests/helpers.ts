@@ -34,7 +34,7 @@ export async function reset(ctx: Ctx) {
   _resetLoginFailures();
   ctx.mailer.sent.length = 0;
   await ctx.db.execute(
-    sql`truncate table notification_log, push_subscriptions, webauthn_credentials, activity_log, idempotency_keys, email_log, backups, password_resets, couple_invites, sessions, users, couples restart identity cascade`,
+    sql`truncate table api_keys, goal_marks, goal_comments, goals, expenses, card_invoices, purchases, cards, incomes, attachments, bill_months, bills, reminders, notification_log, push_subscriptions, webauthn_credentials, activity_log, idempotency_keys, email_log, backups, password_resets, couple_invites, sessions, users, couples restart identity cascade`,
   );
 }
 

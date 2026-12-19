@@ -1,0 +1,56 @@
+import { addMonths, lastDayOfMonth, monthDiff } from './time';
+
+/** Divide em parcelas inteiras (centavos). A diferença de arredondamento fica na 1ª parcela, como os bancos fazem. */
+export function splitInstallments(totalCents: number, n: number): number[] {
+  const base = Math.floor(totalCents / n);
+  const parts = Array.from({ length: n }, () => base);
+  parts[0] += totalCents - base * n;
+  return parts;
+}
+
+/** Valores dos quadradinhos. "igual": todos iguais. "crescente": 1x, 2x, 3x... A soma é sempre exatamente a meta. */
+export function squareValues(targetCents: number, n: number, mode: string): number[] {
+  if (mode === 'crescente') {
+    const sum = (n * (n + 1)) / 2;
+    const vals = Array.from({ length: n }, (_, i) => Math.floor((targetCents * (i + 1)) / sum));
+    vals[n - 1] += targetCents - vals.reduce((a, b) => a + b, 0);
+    return vals;
+  }
+  const base = Math.floor(targetCents / n);
+  const rest = targetCents - base * n;
+  return Array.from({ length: n }, (_, i) => base + (i < rest ? 1 : 0));
+}
+
+/**
+ * Em qual fatura (mês do vencimento) cai uma compra feita em `date`.
+ * Comprou no dia do fechamento ou depois: vai para a fatura seguinte.
+ */
+export function invoiceMonthFor(date: string, closingDay: number, dueDay: number): string {
+  const m = date.slice(0, 7);
+  const day = Number(date.slice(8, 10));
+  const closing = Math.min(closingDay, lastDayOfMonth(m));
+  const closesIn = day >= closing ? addMonths(m, 1) : m;
+  return dueDay > closingDay ? closesIn : addMonths(closesIn, 1);
+}
+
+export interface PurchaseLike {
+  totalCents: number;
+  installments: number;
+  firstMonth: string;
+}
+
+/** Parcela da compra numa fatura: número (1..n) e valor, ou null se não tem parcela nesse mês. */
+export function parcelIn(p: PurchaseLike, month: string) {
+  const i = monthDiff(p.firstMonth, month);
+  if (i < 0 || i >= p.installments) return null;
+  return { number: i + 1, amountCents: splitInstallments(p.totalCents, p.installments)[i] };
+}
+
+/** Quantas parcelas faltam DEPOIS do mês informado, e o mês da última. */
+export function remainingAfter(p: PurchaseLike, month: string) {
+  const last = addMonths(p.firstMonth, p.installments - 1);
+  const left = Math.max(0, Math.min(p.installments, monthDiff(month, last)));
+  const parts = splitInstallments(p.totalCents, p.installments);
+  const paidUpTo = Math.max(0, Math.min(p.installments, monthDiff(p.firstMonth, month) + 1));
+  return { left, lastMonth: last, remainingCents: parts.slice(paidUpTo).reduce((a, b) => a + b, 0) };
+}

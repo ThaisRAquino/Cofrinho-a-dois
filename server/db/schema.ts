@@ -119,6 +119,8 @@ export const activityLog = pgTable(
     entity: text().notNull(),
     entityId: text('entity_id'),
     data: jsonb(),
+    /** Se preenchido, só essa pessoa vê no histórico (itens individuais). */
+    onlyUserId: uuid('only_user_id'),
     createdAt: now(),
   },
   (t) => [index('activity_couple_created_idx').on(t.coupleId, t.createdAt)],
@@ -232,4 +234,305 @@ export const webauthnCredentials = pgTable(
     lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
   },
   (t) => [index('webauthn_user_idx').on(t.userId)],
+);
+
+/**
+ * Contas fixas (modelo). Cada mês vira um registro em bill_months.
+ * Individual por padrão; "shared" = do casal (os dois veem e podem pagar).
+ */
+export const bills = pgTable(
+  'bills',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    coupleId: uuid('couple_id')
+      .notNull()
+      .references(() => couples.id),
+    ownerId: uuid('owner_id')
+      .notNull()
+      .references(() => users.id),
+    createdBy: uuid('created_by').references(() => users.id),
+    name: text().notNull(),
+    amountCents: integer('amount_cents').notNull(),
+    dueDay: integer('due_day').notNull(), // 1..31
+    category: text().notNull().default('outros'),
+    paymentMethod: text('payment_method').notNull().default('boleto'),
+    shared: boolean().notNull().default(false),
+    remindDaysBefore: integer('remind_days_before').notNull().default(2),
+    startMonth: text('start_month').notNull(), // AAAA-MM
+    endMonth: text('end_month'), // AAAA-MM (opcional)
+    notes: text(),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    version: integer().notNull().default(1),
+    createdAt: now(),
+    updatedAt: now(),
+  },
+  (t) => [index('bills_couple_idx').on(t.coupleId)],
+);
+
+export const billMonths = pgTable(
+  'bill_months',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    billId: uuid('bill_id')
+      .notNull()
+      .references(() => bills.id),
+    month: text().notNull(), // AAAA-MM
+    amountCents: integer('amount_cents').notNull(),
+    dueDate: text('due_date').notNull(), // AAAA-MM-DD
+    paidAt: text('paid_at'), // AAAA-MM-DD
+    paidBy: uuid('paid_by').references(() => users.id),
+    paidAmountCents: integer('paid_amount_cents'),
+    version: integer().notNull().default(1),
+    createdAt: now(),
+    updatedAt: now(),
+  },
+  (t) => [uniqueIndex('bill_months_uq').on(t.billId, t.month)],
+);
+
+/** Comprovantes, notinhas e fotos. O arquivo fica no bucket; aqui só a referência. */
+export const attachments = pgTable(
+  'attachments',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    coupleId: uuid('couple_id')
+      .notNull()
+      .references(() => couples.id),
+    uploadedBy: uuid('uploaded_by')
+      .notNull()
+      .references(() => users.id),
+    kind: text().notNull(), // 'bill_month' | 'expense' | 'invoice' | 'income'
+    refId: uuid('ref_id').notNull(),
+    storageKey: text('storage_key').notNull(),
+    contentType: text('content_type').notNull(),
+    size: integer().notNull(),
+    name: text(),
+    createdAt: now(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  },
+  (t) => [index('attachments_ref_idx').on(t.kind, t.refId)],
+);
+
+/** Lembretes que a pessoa programa (ex.: todo dia 5 e 20: "guardar dinheiro"). */
+export const reminders = pgTable(
+  'reminders',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    coupleId: uuid('couple_id')
+      .notNull()
+      .references(() => couples.id),
+    ownerId: uuid('owner_id')
+      .notNull()
+      .references(() => users.id),
+    title: text().notNull(),
+    message: text(),
+    days: text().notNull(), // "5,20"
+    hour: integer().notNull().default(9),
+    shared: boolean().notNull().default(false),
+    active: boolean().notNull().default(true),
+    version: integer().notNull().default(1),
+    createdAt: now(),
+    updatedAt: now(),
+  },
+  (t) => [index('reminders_couple_idx').on(t.coupleId)],
+);
+
+/** Metas no estilo "desafio dos quadradinhos": cada quadradinho marcado = valor guardado. */
+export const goals = pgTable(
+  'goals',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    coupleId: uuid('couple_id')
+      .notNull()
+      .references(() => couples.id),
+    ownerId: uuid('owner_id')
+      .notNull()
+      .references(() => users.id),
+    name: text().notNull(),
+    emoji: text().notNull().default('🪙'),
+    targetCents: integer('target_cents').notNull(),
+    squares: integer().notNull(),
+    mode: text().notNull().default('igual'), // 'igual' | 'crescente'
+    deadline: text(), // AAAA-MM (opcional)
+    shared: boolean().notNull().default(true),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    version: integer().notNull().default(1),
+    createdAt: now(),
+    updatedAt: now(),
+  },
+  (t) => [index('goals_couple_idx').on(t.coupleId)],
+);
+
+export const goalMarks = pgTable(
+  'goal_marks',
+  {
+    goalId: uuid('goal_id')
+      .notNull()
+      .references(() => goals.id),
+    index: integer().notNull(),
+    markedBy: uuid('marked_by')
+      .notNull()
+      .references(() => users.id),
+    markedAt: now(),
+  },
+  (t) => [primaryKey({ columns: [t.goalId, t.index] })],
+);
+
+export const goalComments = pgTable(
+  'goal_comments',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    goalId: uuid('goal_id')
+      .notNull()
+      .references(() => goals.id),
+    userId: uuid('user_id').references(() => users.id),
+    actorKind: text('actor_kind').notNull().default('user'),
+    text: text().notNull(),
+    createdAt: now(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  },
+  (t) => [index('goal_comments_goal_idx').on(t.goalId)],
+);
+
+/** Cartões de crédito: fechamento e vencimento da fatura. */
+export const cards = pgTable(
+  'cards',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    coupleId: uuid('couple_id')
+      .notNull()
+      .references(() => couples.id),
+    ownerId: uuid('owner_id')
+      .notNull()
+      .references(() => users.id),
+    name: text().notNull(),
+    closingDay: integer('closing_day').notNull(),
+    dueDay: integer('due_day').notNull(),
+    limitCents: integer('limit_cents'),
+    shared: boolean().notNull().default(false),
+    remindDaysBefore: integer('remind_days_before').notNull().default(3),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    version: integer().notNull().default(1),
+    createdAt: now(),
+    updatedAt: now(),
+  },
+  (t) => [index('cards_couple_idx').on(t.coupleId)],
+);
+
+/**
+ * Compras no cartão (à vista = 1 parcela). É a ÚNICA forma de um gasto no crédito entrar nos totais:
+ * ele conta pela fatura, mês a mês, nunca em dobro.
+ */
+export const purchases = pgTable(
+  'purchases',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    coupleId: uuid('couple_id')
+      .notNull()
+      .references(() => couples.id),
+    cardId: uuid('card_id')
+      .notNull()
+      .references(() => cards.id),
+    ownerId: uuid('owner_id')
+      .notNull()
+      .references(() => users.id),
+    description: text().notNull(),
+    totalCents: integer('total_cents').notNull(),
+    installments: integer().notNull(),
+    firstMonth: text('first_month').notNull(), // fatura (AAAA-MM) da 1ª parcela
+    category: text().notNull().default('outros'),
+    purchaseDate: text('purchase_date'), // AAAA-MM-DD
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    version: integer().notNull().default(1),
+    createdAt: now(),
+    updatedAt: now(),
+  },
+  (t) => [index('purchases_card_idx').on(t.cardId)],
+);
+
+export const cardInvoices = pgTable(
+  'card_invoices',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    cardId: uuid('card_id')
+      .notNull()
+      .references(() => cards.id),
+    month: text().notNull(),
+    paidAt: text('paid_at'),
+    paidBy: uuid('paid_by').references(() => users.id),
+    paidAmountCents: integer('paid_amount_cents'),
+    createdAt: now(),
+  },
+  (t) => [uniqueIndex('card_invoices_uq').on(t.cardId, t.month)],
+);
+
+/** Gastos do dia a dia. No crédito, aponta para a compra no cartão (purchaseId) e conta só pela fatura. */
+export const expenses = pgTable(
+  'expenses',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    coupleId: uuid('couple_id')
+      .notNull()
+      .references(() => couples.id),
+    ownerId: uuid('owner_id')
+      .notNull()
+      .references(() => users.id),
+    actorKind: text('actor_kind').notNull().default('user'),
+    description: text().notNull(),
+    amountCents: integer('amount_cents').notNull(),
+    date: text().notNull(), // AAAA-MM-DD
+    category: text().notNull().default('outros'),
+    paymentMethod: text('payment_method').notNull(),
+    purchaseId: uuid('purchase_id').references(() => purchases.id),
+    shared: boolean().notNull().default(false),
+    notes: text(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    version: integer().notNull().default(1),
+    createdAt: now(),
+    updatedAt: now(),
+  },
+  (t) => [index('expenses_couple_date_idx').on(t.coupleId, t.date)],
+);
+
+/** Entradas de dinheiro (salário, freela...). "recurring" repete nos meses seguintes (mesma série). */
+export const incomes = pgTable(
+  'incomes',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    coupleId: uuid('couple_id')
+      .notNull()
+      .references(() => couples.id),
+    ownerId: uuid('owner_id')
+      .notNull()
+      .references(() => users.id),
+    seriesId: uuid('series_id').notNull(),
+    description: text().notNull(),
+    amountCents: integer('amount_cents').notNull(),
+    date: text().notNull(),
+    month: text().notNull(),
+    recurring: boolean().notNull().default(false),
+    shared: boolean().notNull().default(false),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    version: integer().notNull().default(1),
+    createdAt: now(),
+    updatedAt: now(),
+  },
+  (t) => [uniqueIndex('incomes_series_month_uq').on(t.seriesId, t.month), index('incomes_couple_month_idx').on(t.coupleId, t.month)],
+);
+
+/** Chaves do assistente: só o hash fica guardado. Pode ser revogada a qualquer momento. */
+export const apiKeys = pgTable(
+  'api_keys',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    name: text().notNull(),
+    prefix: text().notNull(),
+    hash: text().notNull(),
+    createdAt: now(),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  },
+  (t) => [uniqueIndex('api_keys_prefix_uq').on(t.prefix)],
 );

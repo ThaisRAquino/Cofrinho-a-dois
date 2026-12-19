@@ -1,33 +1,54 @@
-import { useEffect, useState } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { Link, useOutletContext } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ApiError, del, get, post, type Person } from '../api';
+import { get } from '../api';
 import { useMe } from '../hooks';
 import { InstallApp } from '../components/InstallApp';
 import { Avatar } from '../components/Avatar';
-import { toast } from '../components/Layout';
+import { Barra, brl, CATEGORIAS, diaMes, diasAte, mesAtual, nomeMes, nomeMesCurto } from '../ui';
 
-const ACOES: Record<string, string> = {
-  'account.created': 'criou a conta',
-  'couple.joined': 'entrou no cofrinho do casal',
-  'profile.updated': 'atualizou o perfil',
-  'profile.avatar': 'trocou a foto',
-  'invite.created': 'gerou um convite',
-  'password.changed': 'trocou a senha',
-  'password.reset': 'criou uma senha nova',
-  'backup.run': 'fez um backup',
-  'backup.restore_test': 'testou a restauração do backup',
-};
-
-function quando(iso: string) {
-  return new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+interface Dashboard {
+  month: string;
+  incomeCents: number;
+  incomeByPerson: Record<string, number>;
+  outCents: number;
+  balanceCents: number;
+  paidCents: number;
+  pendingCents: number;
+  bills: {
+    totalCents: number;
+    paidCents: number;
+    pendingCents: number;
+    count: number;
+    paidCount: number;
+    overdue: { id: string; name: string; amountCents: number; dueDate: string }[];
+    next: { id: string; name: string; amountCents: number; dueDate: string; status: string }[];
+  };
+  invoices: { cardId: string; cardName: string; totalCents: number; dueDate: string; paidAt: string | null }[];
+  invoiceTotalCents: number;
+  expensesOutsideCardCents: number;
+  expensesTotalCents: number;
+  topExpenses: { id: string; description: string; amountCents: number; date: string; category: string }[];
+  endingSoon: { id: string; description: string; cardName: string; lastMonth: string; currentNumber: number | null; installments: number; amountCents: number | null }[];
+  activeInstallments: number;
+  goals: { id: string; name: string; emoji: string; targetCents: number; savedCents: number; percent: number }[];
+  message: { tone: 'alerta' | 'atencao' | 'neutro' | 'positivo'; text: string };
 }
+
+const MODULOS = [
+  ['/contas', '🧾', 'Contas do mês', 'Vencimentos e comprovantes'],
+  ['/gastos', '🛒', 'Gastos', 'Com foto da notinha'],
+  ['/metas', '🪙', 'Metas', 'Desafio dos quadradinhos'],
+  ['/parcelas', '💳', 'Cartões e parcelas', 'Faturas e quanto falta'],
+  ['/entradas', '💰', 'Entradas', 'Salários e extras'],
+  ['/lembretes', '⏰', 'Lembretes', 'Avisos nos dias escolhidos'],
+] as const;
 
 export function Home() {
   const me = useMe().data!;
   const { live } = useOutletContext<{ live: boolean }>();
-  const activity = useQuery({ queryKey: ['activity'], queryFn: () => get<{ items: any[] }>('/api/activity?limit=15') });
-  const people: Record<string, Person> = { [me.user.id]: me.user, ...(me.partner ? { [me.partner.id]: me.partner } : {}) };
+  const mes = mesAtual();
+  const q = useQuery({ queryKey: ['dashboard', mes], queryFn: () => get<Dashboard>(`/api/dashboard?month=${mes}`) });
+  const d = q.data;
 
   return (
     <>
@@ -47,51 +68,207 @@ export function Home() {
       </header>
 
       {me.partner && (
-        <section className="cartao suave">
+        <section className="cartao suave" style={{ padding: '12px 16px' }}>
           Você e <b style={{ color: me.partner.color }}>{me.partner.displayName}</b> estão conectados. O que um fizer aparece na hora no celular do outro.
         </section>
       )}
 
       <InstallApp compact />
 
+      {d && (
+        <>
+          <div className={`painel-msg ${d.message.tone === 'alerta' ? 'alerta-forte' : d.message.tone}`} role="status">
+            <b>{nomeMes(d.month).replace(/^./, (c) => c.toUpperCase())}</b>
+            <br />
+            {d.message.text}
+          </div>
+
+          <section className="cartao" aria-labelledby="t-mes">
+            <h2 id="t-mes">Entradas x saídas</h2>
+            <Comparar d={d} />
+            <div className="detalhe-linha">
+              <span>Saldo do mês</span>
+              <b className={d.balanceCents < 0 ? 'vermelho' : 'verde'}>{brl(d.balanceCents)}</b>
+            </div>
+            {me.partner && d.incomeCents > 0 && (
+              <p className="dica-suave" style={{ marginBottom: 0 }}>
+                Entradas: {[me.user, me.partner].map((p) => `${p.displayName} ${brl(d.incomeByPerson[p.id] ?? 0)}`).join(' · ')}
+              </p>
+            )}
+            <p className="dica-suave" style={{ marginBottom: 0 }}>
+              Saídas = contas do mês {brl(d.bills.totalCents)} + faturas {brl(d.invoiceTotalCents)} + gastos fora do cartão {brl(d.expensesOutsideCardCents)}.
+            </p>
+          </section>
+
+          <section className="cartao" aria-labelledby="t-pago">
+            <div className="titulo-cartao">
+              <h2 id="t-pago">Pago x a pagar</h2>
+              <Link to="/contas" className="botao-link">
+                ver contas
+              </Link>
+            </div>
+            <Barra pct={d.paidCents + d.pendingCents ? (d.paidCents / (d.paidCents + d.pendingCents)) * 100 : 0} cor="var(--sucesso)" />
+            <div className="resumo" style={{ gridTemplateColumns: '1fr 1fr', marginTop: 10, marginBottom: 0 }}>
+              <div className="ok">
+                <small>Já pago</small>
+                <b>{brl(d.paidCents)}</b>
+              </div>
+              <div className={d.pendingCents ? 'ruim' : ''}>
+                <small>Falta pagar</small>
+                <b>{brl(d.pendingCents)}</b>
+              </div>
+            </div>
+            {d.bills.overdue.length > 0 && (
+              <ul className="lista">
+                {d.bills.overdue.map((b) => (
+                  <li key={b.id}>
+                    <Link to={`/contas?conta=${b.id}`} className="vermelho" style={{ flex: 1 }}>
+                      ⚠️ {b.name} · atrasada desde {diaMes(b.dueDate)}
+                    </Link>
+                    <b className="vermelho">{brl(b.amountCents)}</b>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {d.bills.next.length > 0 && (
+              <>
+                <h3 className="grupo-titulo" style={{ margin: '14px 0 0' }}>
+                  Próximos vencimentos
+                </h3>
+                <ul className="lista">
+                  {d.bills.next.map((b) => (
+                    <li key={b.id}>
+                      <Link to={`/contas?conta=${b.id}`} style={{ flex: 1 }}>
+                        {b.name}
+                      </Link>
+                      <span className="quando">{diasAte(b.dueDate) === 0 ? 'hoje' : diaMes(b.dueDate)}</span>
+                      <b>{brl(b.amountCents)}</b>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {d.invoices.filter((i) => !i.paidAt).length > 0 && (
+              <ul className="lista">
+                {d.invoices
+                  .filter((i) => !i.paidAt)
+                  .map((i) => (
+                    <li key={i.cardId}>
+                      <Link to="/parcelas" style={{ flex: 1 }}>
+                        💳 Fatura {i.cardName}
+                      </Link>
+                      <span className="quando">{diaMes(i.dueDate)}</span>
+                      <b>{brl(i.totalCents)}</b>
+                    </li>
+                  ))}
+              </ul>
+            )}
+          </section>
+
+          {d.topExpenses.length > 0 && (
+            <section className="cartao" aria-labelledby="t-maiores">
+              <div className="titulo-cartao">
+                <h2 id="t-maiores">Maiores gastos do mês</h2>
+                <Link to="/gastos" className="botao-link">
+                  ver gastos
+                </Link>
+              </div>
+              {d.topExpenses.map((e) => (
+                <div className="gasto-grande" key={e.id}>
+                  <span>
+                    {CATEGORIAS[e.category]?.[0]} {e.description} <small className="quando">{diaMes(e.date)}</small>
+                  </span>
+                  <b>{brl(e.amountCents)}</b>
+                </div>
+              ))}
+            </section>
+          )}
+
+          {d.endingSoon.length > 0 && (
+            <section className="cartao" aria-labelledby="t-parc">
+              <div className="titulo-cartao">
+                <h2 id="t-parc">Parcelas terminando</h2>
+                <Link to="/parcelas?aba=parcelas" className="botao-link">
+                  ver todas
+                </Link>
+              </div>
+              <ul className="lista">
+                {d.endingSoon.map((p) => (
+                  <li key={p.id}>
+                    <span aria-hidden>🏁</span>
+                    <span style={{ flex: 1 }}>
+                      {p.description}
+                      <br />
+                      <small className="quando">
+                        {p.cardName} · {p.lastMonth === d.month ? 'última parcela este mês' : `termina em ${nomeMesCurto(p.lastMonth)}`}
+                        {p.currentNumber && ` (${p.currentNumber}/${p.installments})`}
+                      </small>
+                    </span>
+                    {p.amountCents != null && <b className="verde">{brl(p.amountCents)}</b>}
+                  </li>
+                ))}
+              </ul>
+              <p className="dica-suave" style={{ marginBottom: 0 }}>
+                Esses valores deixam de sair do orçamento em breve.
+              </p>
+            </section>
+          )}
+
+          {d.goals.length > 0 && (
+            <section className="cartao" aria-labelledby="t-metas">
+              <div className="titulo-cartao">
+                <h2 id="t-metas">Metas</h2>
+                <Link to="/metas" className="botao-link">
+                  ver metas
+                </Link>
+              </div>
+              {d.goals.map((g) => (
+                <Link key={g.id} to={`/metas/${g.id}`} style={{ display: 'block', textDecoration: 'none', color: 'inherit', marginBottom: 12 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, marginBottom: 4 }}>
+                    <span>
+                      {g.emoji} {g.name}
+                    </span>
+                    <span>
+                      {brl(g.savedCents)} · <b>{g.percent}%</b>
+                    </span>
+                  </div>
+                  <Barra pct={g.percent} />
+                </Link>
+              ))}
+            </section>
+          )}
+        </>
+      )}
+
       <div className="modulos">
-        {[
-          ['🪙', 'Metas', 'Desafio dos quadradinhos'],
-          ['🧾', 'Contas do mês', 'Fixas e comprovantes'],
-          ['💳', 'Parcelas', 'Mapa dos cartões'],
-          ['🛒', 'Gastos', 'Com foto da notinha'],
-        ].map(([e, t, s]) => (
-          <div className="modulo" key={t} aria-disabled>
+        {MODULOS.map(([to, e, t, s]) => (
+          <Link className="modulo" key={to} to={to}>
             <span className="emoji" aria-hidden>
               {e}
             </span>
             <span className="titulo">{t}</span>
             <span className="sub">{s}</span>
-            <span className="etiqueta">em breve</span>
-          </div>
+          </Link>
         ))}
       </div>
-
-      <section className="cartao" aria-labelledby="hist">
-        <h2 id="hist">Últimas novidades</h2>
-        {activity.isLoading && <p className="quando">Carregando...</p>}
-        <ul className="lista">
-          {activity.data?.items.map((i) => {
-            const p = i.userId ? people[i.userId] : null;
-            return (
-              <li key={i.id}>
-                {p ? <Avatar person={p} size={36} /> : <span aria-hidden>🤖</span>}
-                <div>
-                  <div>
-                    <b>{i.actorKind === 'assistant' ? 'Assistente' : (p?.displayName ?? 'Alguém')}</b> {ACOES[i.action] ?? i.action}
-                  </div>
-                  <div className="quando">{quando(i.createdAt)}</div>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
     </>
+  );
+}
+
+function Comparar({ d }: { d: Dashboard }) {
+  const max = Math.max(d.incomeCents, d.outCents, 1);
+  return (
+    <div className="comparar">
+      <div className="lin">
+        <span>Entradas</span>
+        <Barra pct={(d.incomeCents / max) * 100} cor="var(--sucesso)" />
+        <b className="verde">{brl(d.incomeCents)}</b>
+      </div>
+      <div className="lin">
+        <span>Saídas</span>
+        <Barra pct={(d.outCents / max) * 100} cor={d.outCents > d.incomeCents ? 'var(--erro)' : 'var(--roxo-500)'} />
+        <b className={d.outCents > d.incomeCents ? 'vermelho' : ''}>{brl(d.outCents)}</b>
+      </div>
+    </div>
   );
 }

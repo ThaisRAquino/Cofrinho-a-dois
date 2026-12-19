@@ -1,0 +1,151 @@
+import type { FastifyInstance } from 'fastify';
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { and, eq, inArray, isNull, or } from 'drizzle-orm';
+import { incomes } from '../db/schema';
+import type { Db } from '../db/client';
+import { requireUser, type SessionUser } from '../auth/sessions';
+import { actorOf } from '../auth/apiKeys';
+import { conflict, notFound } from '../errors';
+import { logActivity } from '../lib/activity';
+import { assertOwner, assertVisible, onlyFor } from '../lib/items';
+import { addMonths, DATE_RE, dueDateIn, MONTH_RE, monthDiff, spMonth, spToday } from '../lib/time';
+
+type Income = typeof incomes.$inferSelect;
+
+const cents = z.number().int('Valor inválido.').min(1, 'Informe o valor.').max(100_000_000, 'Valor alto demais.');
+
+/**
+ * Entradas que se repetem (ex.: salário) aparecem sozinhas nos meses seguintes, copiando a do mês anterior.
+ * Uma por série por mês (nunca duplica). Se a pessoa excluir num mês, a repetição para ali.
+ */
+export async function ensureIncomeMonth(db: Db, coupleId: string, month: string) {
+  if (monthDiff(spMonth(), month) > 1) return; // não cria meses muito à frente
+  for (let k = 3; k >= 0; k--) {
+    const m = addMonths(month, -k);
+    const prev = await db
+      .select()
+      .from(incomes)
+      .where(and(eq(incomes.coupleId, coupleId), eq(incomes.month, addMonths(m, -1)), eq(incomes.recurring, true), isNull(incomes.deletedAt)));
+    if (!prev.length) continue;
+    await db
+      .insert(incomes)
+      .values(
+        prev.map((p) => ({
+          coupleId: p.coupleId,
+          ownerId: p.ownerId,
+          seriesId: p.seriesId,
+          description: p.description,
+          amountCents: p.amountCents,
+          date: dueDateIn(m, Number(p.date.slice(8, 10))),
+          month: m,
+          recurring: true,
+          shared: p.shared,
+        })),
+      )
+      .onConflictDoNothing();
+  }
+}
+
+export async function visibleIncomes(db: Db, user: SessionUser, month: string) {
+  await ensureIncomeMonth(db, user.coupleId, month);
+  return db
+    .select()
+    .from(incomes)
+    .where(and(eq(incomes.coupleId, user.coupleId), eq(incomes.month, month), isNull(incomes.deletedAt), or(eq(incomes.ownerId, user.id), eq(incomes.shared, true))));
+}
+
+const incomeInput = z.object({
+  description: z.string().trim().min(1, 'Descreva a entrada (ex.: salário).').max(60, 'Até 60 letras.'),
+  amountCents: cents,
+  date: z.string().regex(DATE_RE, 'Data inválida.').optional(),
+  recurring: z.boolean().default(false),
+  shared: z.boolean().default(false),
+});
+
+export async function incomeRoutes(app: FastifyInstance) {
+  const { db, hub } = app.deps;
+  const changed = (user: SessionUser) => hub.publish(user.coupleId, { type: 'incomes.changed', by: user.id });
+
+  async function load(user: SessionUser, id: string) {
+    if (!z.uuid().safeParse(id).success) throw notFound('Entrada não encontrada.');
+    const [i] = await db.select().from(incomes).where(eq(incomes.id, id));
+    if (!i || i.deletedAt) throw notFound('Entrada não encontrada.');
+    return assertVisible(i, user, 'Entrada') as Income;
+  }
+
+  app.get('/api/incomes', async (req) => {
+    const user = requireUser(req);
+    const q = z.object({ month: z.string().regex(MONTH_RE).optional() }).parse(req.query);
+    const m = q.month ?? spMonth();
+    const rows = await visibleIncomes(db, user, m);
+    const items = rows
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((i) => ({ id: i.id, description: i.description, amountCents: i.amountCents, date: i.date, recurring: i.recurring, shared: i.shared, ownerId: i.ownerId, version: i.version }));
+    const byPerson: Record<string, number> = {};
+    for (const i of items) byPerson[i.ownerId] = (byPerson[i.ownerId] ?? 0) + i.amountCents;
+    return { month: m, items, totals: { totalCents: items.reduce((s, i) => s + i.amountCents, 0), byPerson } };
+  });
+
+  app.post('/api/incomes', async (req, reply) => {
+    const user = requireUser(req);
+    const b = incomeInput.parse(req.body);
+    const date = b.date ?? spToday();
+    const [i] = await db
+      .insert(incomes)
+      .values({ coupleId: user.coupleId, ownerId: user.id, seriesId: randomUUID(), description: b.description, amountCents: b.amountCents, date, month: date.slice(0, 7), recurring: b.recurring, shared: b.shared })
+      .returning();
+    await logActivity(db, user.coupleId, actorOf(req), 'income.created', 'income', i.id, { name: i.description, amountCents: i.amountCents }, onlyFor(i));
+    changed(user);
+    return reply.code(201).send({ id: i.id });
+  });
+
+  /** Muda só esta entrada. Se "repete" for desligado, os meses seguintes deixam de ser criados. */
+  app.patch<{ Params: { id: string } }>('/api/incomes/:id', async (req) => {
+    const user = requireUser(req);
+    const i = await load(user, req.params.id);
+    const b = z
+      .object({
+        description: z.string().trim().min(1).max(60).optional(),
+        amountCents: cents.optional(),
+        date: z.string().regex(DATE_RE).optional(),
+        recurring: z.boolean().optional(),
+        shared: z.boolean().optional(),
+        version: z.number().int(),
+      })
+      .parse(req.body);
+    if (b.shared !== undefined && b.shared !== i.shared) assertOwner(i, user);
+    const [u] = await db
+      .update(incomes)
+      .set({
+        ...(b.description !== undefined && { description: b.description }),
+        ...(b.amountCents !== undefined && { amountCents: b.amountCents }),
+        ...(b.date !== undefined && { date: `${i.month}-${b.date.slice(8, 10)}` }),
+        ...(b.recurring !== undefined && { recurring: b.recurring }),
+        ...(b.shared !== undefined && { shared: b.shared }),
+        version: b.version + 1,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(incomes.id, i.id), eq(incomes.version, b.version)))
+      .returning();
+    if (!u) throw conflict('stale', 'Essa entrada foi alterada em outro aparelho. Atualizamos a tela.');
+    // Desligou a repetição: remove cópias futuras já criadas automaticamente (ainda não mexidas).
+    if (b.recurring === false) {
+      const future = await db.select().from(incomes).where(and(eq(incomes.seriesId, i.seriesId), isNull(incomes.deletedAt)));
+      const ids = future.filter((f) => monthDiff(i.month, f.month) > 0 && f.version === 1).map((f) => f.id);
+      if (ids.length) await db.update(incomes).set({ deletedAt: new Date() }).where(inArray(incomes.id, ids));
+    }
+    await logActivity(db, user.coupleId, actorOf(req), 'income.updated', 'income', i.id, { name: u.description }, onlyFor(u));
+    changed(user);
+    return { ok: true, version: u.version };
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/incomes/:id', async (req) => {
+    const user = requireUser(req);
+    const i = await load(user, req.params.id);
+    await db.update(incomes).set({ deletedAt: new Date() }).where(eq(incomes.id, i.id));
+    await logActivity(db, user.coupleId, actorOf(req), 'income.deleted', 'income', i.id, { name: i.description }, onlyFor(i));
+    changed(user);
+    return { ok: true };
+  });
+}

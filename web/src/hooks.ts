@@ -32,6 +32,16 @@ export function useOnline() {
   return online;
 }
 
+/** O que atualizar na tela quando o outro celular muda algo. */
+const REALTIME_KEYS: Record<string, string[]> = {
+  bills: ['bills', 'dashboard'],
+  reminders: ['reminders'],
+  goals: ['goals', 'goal', 'dashboard'],
+  cards: ['cards', 'purchases', 'dashboard'],
+  expenses: ['expenses', 'cards', 'purchases', 'dashboard'],
+  incomes: ['incomes', 'dashboard'],
+};
+
 /**
  * Tempo real: mantém uma conexão aberta com o servidor. Quando o outro celular muda algo,
  * a tela atualiza sozinha. Se cair, reconecta e busca tudo de novo.
@@ -59,6 +69,7 @@ export function useRealtime(enabled: boolean) {
           window.dispatchEvent(new CustomEvent('cofrinho:evento', { detail: msg }));
           if (msg.type === 'profile.updated' || msg.type === 'couple.joined') qc.invalidateQueries({ queryKey: ['me'] });
           if (msg.type !== 'hello') qc.invalidateQueries({ queryKey: ['activity'] });
+          for (const k of REALTIME_KEYS[String(msg.type).split('.')[0]] ?? []) qc.invalidateQueries({ queryKey: [k] });
         } catch {
           /* ignora */
         }

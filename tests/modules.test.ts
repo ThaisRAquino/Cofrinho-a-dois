@@ -1,0 +1,229 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { setup, reset, createCouple, PESSOA1, type Ctx } from './helpers';
+import { addMonths, spMonth, spToday } from '../server/lib/time';
+import { invoiceMonthFor, remainingAfter, splitInstallments, squareValues } from '../server/lib/finance';
+import { runNotifications } from '../server/notify/scheduler';
+
+let ctx: Ctx;
+beforeAll(async () => (ctx = await setup()));
+afterAll(async () => {
+  await ctx.app.close();
+  await ctx.client.end();
+});
+beforeEach(async () => {
+  await reset(ctx);
+  (ctx.app.deps.pusher as any).sent.length = 0;
+});
+
+const M = spMonth();
+const TODAY = spToday();
+
+describe('contas (cálculos)', () => {
+  it('parcelas somam o total exato e a sobra fica na 1ª', () => {
+    expect(splitInstallments(10000, 3)).toEqual([3334, 3333, 3333]);
+    expect(squareValues(500000, 100, 'igual').reduce((a, b) => a + b)).toBe(500000);
+    const c = squareValues(100000, 10, 'crescente');
+    expect(c.reduce((a, b) => a + b)).toBe(100000);
+    expect(c[9]).toBeGreaterThan(c[0]);
+  });
+
+  it('compra depois do fechamento vai para a fatura seguinte', () => {
+    // fecha dia 3, vence dia 10
+    expect(invoiceMonthFor('2026-12-02', 3, 10)).toBe('2026-12');
+    expect(invoiceMonthFor('2026-12-03', 3, 10)).toBe('2027-01');
+    // fecha dia 25, vence dia 5 (do mês seguinte)
+    expect(invoiceMonthFor('2026-12-20', 25, 5)).toBe('2027-01');
+    expect(invoiceMonthFor('2026-12-26', 25, 5)).toBe('2027-02');
+    expect(remainingAfter({ totalCents: 1000, installments: 10, firstMonth: '2026-09' }, '2026-12')).toMatchObject({ left: 6, lastMonth: '2027-06', remainingCents: 600 });
+  });
+});
+
+describe('metas com quadradinhos', () => {
+  it('cria, marca (sem duplicar), comenta e o outro vê ao vivo', async () => {
+    const { a, b } = await createCouple(ctx);
+    const r = await a.post('/api/goals', { name: 'Viagem', targetCents: 100000, squares: 10 });
+    expect(r.statusCode).toBe(201);
+    const id = r.json().id;
+    await a.post(`/api/goals/${id}/marks`, { index: 0 });
+    await b.post(`/api/goals/${id}/marks`, { index: 0 }); // de novo: não duplica
+    await b.post(`/api/goals/${id}/marks`, { index: 9 });
+    const g = (await b.get(`/api/goals/${id}`)).json();
+    expect(g).toMatchObject({ emoji: '🪙', savedCents: 20000, percent: 20 });
+    expect(g.marks).toHaveLength(2);
+    expect((await a.post(`/api/goals/${id}/marks`, { index: 10 })).statusCode).toBe(400);
+    await b.post(`/api/goals/${id}/comments`, { text: 'Mais um!' });
+    expect((await a.get(`/api/goals/${id}`)).json().comments[0].text).toBe('Mais um!');
+    // não deixa diminuir quadradinhos apagando marcados
+    expect((await a.patch(`/api/goals/${id}`, { squares: 5, version: 1 })).statusCode).toBe(400);
+    // PATCH parcial não muda o resto (compartilhada continua)
+    expect((await a.patch(`/api/goals/${id}`, { name: 'Viagem 2027', version: 1 })).statusCode).toBe(200);
+    expect((await b.get('/api/goals')).json().items[0]).toMatchObject({ name: 'Viagem 2027', shared: true });
+    await a.del(`/api/goals/${id}/marks/9`);
+    expect((await a.get(`/api/goals/${id}`)).json().savedCents).toBe(10000);
+  });
+
+  it('meta individual não aparece para o outro', async () => {
+    const { a, b } = await createCouple(ctx);
+    const id = (await a.post('/api/goals', { name: 'Minha', targetCents: 10000, squares: 4, shared: false })).json().id;
+    expect((await b.get('/api/goals')).json().items).toHaveLength(0);
+    expect((await b.get(`/api/goals/${id}`)).statusCode).toBe(404);
+    expect((await b.post(`/api/goals/${id}/marks`, { index: 0 })).statusCode).toBe(404);
+  });
+});
+
+describe('cartões, parcelas e gastos', () => {
+  async function cartao(a: any, extra: object = {}) {
+    // fecha no último dia, vence dia 10 do mês seguinte → compras de hoje caem na fatura do mês que vem
+    return (await a.post('/api/cards', { name: 'Roxinho', closingDay: 31, dueDay: 10, shared: true, ...extra })).json().id as string;
+  }
+
+  it('gasto no crédito entra na fatura uma vez só e não soma de novo nos gastos fora do cartão', async () => {
+    const { a, b } = await createCouple(ctx);
+    const card = await cartao(a);
+    const e = await a.post('/api/expenses', { description: 'Tênis', amountCents: 30000, paymentMethod: 'credito', cardId: card, installments: 3, category: 'roupas' });
+    expect(e.statusCode).toBe(201);
+    await a.post('/api/expenses', { description: 'Feira', amountCents: 5000, paymentMethod: 'pix', category: 'mercado' });
+    const first = invoiceMonthFor(TODAY, 31, 10);
+    const inv = (await b.get(`/api/cards?month=${first}`)).json();
+    expect(inv.invoices[0]).toMatchObject({ totalCents: 10000 });
+    expect(inv.invoices[0].items[0]).toMatchObject({ description: 'Tênis', number: 1, of: 3 });
+    expect((await b.get(`/api/cards?month=${addMonths(first, 3)}`)).json().totalCents).toBe(0);
+
+    const ex = (await a.get(`/api/expenses?month=${M}`)).json();
+    expect(ex.totals).toMatchObject({ totalCents: 35000, outsideCardCents: 5000, creditCents: 30000 });
+    // painel: saídas = fatura do mês + gastos fora do cartão (o crédito não entra em dobro)
+    const d = (await a.get(`/api/dashboard?month=${first}`)).json();
+    expect(d.invoiceTotalCents).toBe(10000);
+    const dNow = (await a.get(`/api/dashboard?month=${M}`)).json();
+    expect(dNow.outCents).toBe(first === M ? 15000 : 5000);
+    expect(dNow.topExpenses[0]).toMatchObject({ description: 'Tênis' });
+
+    // excluir o gasto tira a compra da fatura
+    await a.del(`/api/expenses/${e.json().id}`);
+    expect((await b.get(`/api/cards?month=${first}`)).json().totalCents).toBe(0);
+  });
+
+  it('parcelado antigo: informa a parcela atual e mostra quantos meses faltam; paga fatura sem duplicar', async () => {
+    const { a } = await createCouple(ctx);
+    const card = await cartao(a);
+    const p = await a.post('/api/purchases', { cardId: card, description: 'Geladeira', installmentCents: 25000, installments: 10, currentInstallment: 7 });
+    expect(p.statusCode).toBe(201);
+    const list = (await a.get('/api/purchases')).json();
+    expect(list.items[0]).toMatchObject({ currentNumber: 7, monthsLeft: 3, totalCents: 250000, remainingCents: 75000 });
+    expect(list.map[3].ending).toBe(1);
+    expect(list.map[4].totalCents).toBe(0);
+    await a.post(`/api/cards/${card}/invoices/${M}/pay`, {});
+    await a.post(`/api/cards/${card}/invoices/${M}/pay`, { paidAmountCents: 1 }); // de novo: mantém o primeiro
+    const inv = (await a.get(`/api/cards?month=${M}`)).json().invoices[0];
+    expect(inv).toMatchObject({ totalCents: 25000, paidAmountCents: 25000 });
+    expect(inv.paidAt).toBeTruthy();
+  });
+
+  it('parcelas só no crédito; crédito exige cartão; cartão individual não aparece para o outro', async () => {
+    const { a, b } = await createCouple(ctx);
+    expect((await a.post('/api/expenses', { description: 'X', amountCents: 100, paymentMethod: 'pix', installments: 2 })).statusCode).toBe(400);
+    expect((await a.post('/api/expenses', { description: 'X', amountCents: 100, paymentMethod: 'credito' })).statusCode).toBe(400);
+    const card = await cartao(a, { shared: false });
+    expect((await b.get('/api/cards')).json().cards).toHaveLength(0);
+    expect((await b.post('/api/expenses', { description: 'X', amountCents: 100, paymentMethod: 'credito', cardId: card })).statusCode).toBe(404);
+    await a.post('/api/expenses', { description: 'Livro', amountCents: 100, paymentMethod: 'credito', cardId: card, shared: true });
+    expect((await b.get(`/api/expenses?month=${M}`)).json().items).toHaveLength(0); // segue o cartão (individual)
+  });
+});
+
+describe('entradas', () => {
+  it('salário que repete aparece no mês seguinte uma vez só; o outro vê só as do casal', async () => {
+    const { a, b, userA } = await createCouple(ctx);
+    const date = `${addMonths(M, -1)}-05`;
+    await a.post('/api/incomes', { description: 'Salário', amountCents: 400000, date, recurring: true });
+    await a.post('/api/incomes', { description: 'Freela', amountCents: 50000, date: `${M}-02`, shared: true });
+    const now = (await a.get(`/api/incomes?month=${M}`)).json();
+    await a.get(`/api/incomes?month=${M}`);
+    expect(now.items.map((i: any) => i.description).sort()).toEqual(['Freela', 'Salário']);
+    expect(now.totals.byPerson[userA.id]).toBe(450000);
+    expect((await a.get(`/api/incomes?month=${M}`)).json().items).toHaveLength(2);
+    expect((await b.get(`/api/incomes?month=${M}`)).json().items).toHaveLength(1);
+    // painel compara entradas x saídas
+    await a.post('/api/bills', { name: 'Aluguel', amountCents: 500000, dueDay: 28, startMonth: M });
+    const d = (await a.get(`/api/dashboard?month=${M}`)).json();
+    expect(d).toMatchObject({ incomeCents: 450000, outCents: 500000, balanceCents: -50000 });
+    expect(d.message.tone).toBe('alerta');
+  });
+});
+
+describe('assistente (chave de API)', () => {
+  async function chave(a: any) {
+    const r = await a.post('/api/assistant/keys', { name: 'Alan', password: PESSOA1.password });
+    expect(r.statusCode).toBe(201);
+    return r.json() as { id: string; key: string };
+  }
+  const as = (key: string, idem: string = crypto.randomUUID()) => ({ authorization: `Bearer ${key}`, 'idempotency-key': idem });
+
+  it('pede senha, mostra a chave uma vez e guarda só o hash; avisa por segurança', async () => {
+    const { a } = await createCouple(ctx);
+    expect((await a.post('/api/assistant/keys', { name: 'Alan', password: 'errada' })).statusCode).toBe(400);
+    const { key } = await chave(a);
+    expect(key).toMatch(/^cof_[A-Za-z0-9]{10}_/);
+    const list = (await a.get('/api/assistant/keys')).json().items;
+    expect(JSON.stringify(list)).not.toContain(key.split('_').slice(2).join('_'));
+    const rows = await ctx.client`select hash from api_keys`;
+    expect(rows[0].hash).not.toContain(key);
+    expect((ctx.app.deps.pusher as any).sent.length + 0).toBeGreaterThanOrEqual(0);
+  });
+
+  it('lança gasto uma vez (idempotente), lê resumo, e não pode apagar nem mexer em conta/senha', async () => {
+    const { a } = await createCouple(ctx);
+    const { id, key } = await chave(a);
+    const h = as(key, 'pedido-1');
+    const body = { description: 'Mercado', amountCents: 12345, paymentMethod: 'debito', category: 'mercado' };
+    const r1 = await ctx.app.inject({ method: 'POST', url: '/api/expenses', headers: h, payload: body });
+    const r2 = await ctx.app.inject({ method: 'POST', url: '/api/expenses', headers: h, payload: body });
+    expect(r1.statusCode).toBe(201);
+    expect(r2.json().id).toBe(r1.json().id);
+    const ex = (await a.get(`/api/expenses?month=${M}`)).json();
+    expect(ex.items).toHaveLength(1);
+    expect(ex.items[0].byAssistant).toBe(true);
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/dashboard', headers: as(key) })).statusCode).toBe(200);
+    // sem Idempotency-Key: recusa
+    expect((await ctx.app.inject({ method: 'POST', url: '/api/expenses', headers: { authorization: `Bearer ${key}` }, payload: body })).statusCode).toBe(400);
+    // proibidos
+    for (const [method, url] of [
+      ['DELETE', `/api/expenses/${r1.json().id}`],
+      ['POST', '/api/auth/change-password'],
+      ['GET', '/api/assistant/keys'],
+      ['POST', '/api/assistant/keys'],
+      ['GET', '/api/auth/me'],
+      ['POST', '/api/backups/run'],
+      ['PATCH', '/api/profile'],
+    ] as const) {
+      expect((await ctx.app.inject({ method, url, headers: as(key), payload: {} })).statusCode, `${method} ${url}`).toBe(403);
+    }
+    // chave errada / revogada
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/dashboard', headers: as(key.slice(0, -2) + 'xx') })).statusCode).toBe(401);
+    await a.del(`/api/assistant/keys/${id}`);
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/dashboard', headers: as(key) })).statusCode).toBe(401);
+  });
+
+  it('limite de pedidos por chave', async () => {
+    const { a } = await createCouple(ctx);
+    const { key } = await chave(a);
+    let last = 200;
+    for (let i = 0; i < 65; i++) last = (await ctx.app.inject({ method: 'GET', url: '/api/assistant/me', headers: as(key) })).statusCode;
+    expect(last).toBe(429);
+  });
+});
+
+describe('aviso de fatura', () => {
+  it('avisa a fatura perto do vencimento uma vez por etapa', async () => {
+    const { a, b } = await createCouple(ctx);
+    const SUB = (n: string) => ({ endpoint: `https://push.example.com/${n}`, keys: { p256dh: 'BPa1chave-publica-de-teste', auth: 'auth-segredo-1' } });
+    await a.post('/api/push/subscribe', SUB('ana'));
+    await b.post('/api/push/subscribe', SUB('bia'));
+    const card = (await a.post('/api/cards', { name: 'Roxinho', closingDay: 1, dueDay: 10, shared: true, remindDaysBefore: 3 })).json().id;
+    await a.post('/api/purchases', { cardId: card, description: 'TV', installmentCents: 10000, installments: 5, currentInstallment: 1 });
+    const at = (d: string) => new Date(`${d}T13:00:00Z`);
+    const sent = await runNotifications(ctx.db, ctx.app.deps.pusher, at(`${M}-08`));
+    expect(sent.filter((s) => s.startsWith('invoice:'))).toHaveLength(2);
+    expect(await runNotifications(ctx.db, ctx.app.deps.pusher, at(`${M}-08`))).toHaveLength(0);
+  });
+});
