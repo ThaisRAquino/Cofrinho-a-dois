@@ -61,7 +61,11 @@ export async function dashboardRoutes(app: FastifyInstance) {
     const { cards, purchases } = await visiblePurchases(db, user);
     // Cartão/carnê ligado a uma conta fixa já entra pela conta: não soma de novo.
     const activeBills = allBills.filter((b) => !b.archivedAt);
-    const linked = (cardId: string) => activeBills.some((b) => isLinked(b, cards.find((c) => c.id === cardId)!));
+    // Cartão de crédito: o total da fatura é lançado em Contas, então a fatura daqui nunca soma.
+    const linked = (cardId: string) => {
+      const c = cards.find((x) => x.id === cardId)!;
+      return c.kind === 'cartao' || c.kind === 'terceiro' || activeBills.some((b) => isLinked(b, c));
+    };
     const invoices = (await invoicesFor(db, cards, purchases, m)).filter((i) => i.totalCents > 0).map((i) => ({ ...i, inBills: linked(i.cardId) }));
     const counted = invoices.filter((i) => !i.inBills);
     const invoiceTotal = counted.reduce((s, i) => s + i.totalCents, 0);

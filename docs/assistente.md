@@ -35,6 +35,13 @@ Opcionais: `endMonth` (último mês), `paymentMethod` (`pix`, `boleto`, `debito`
 
 Conta que paga uma fatura ou carnê: use o **mesmo nome** do cartão/carnê (liga sozinho) ou mande `"cardId":"<id do cartão>"`. Pagar a conta dá baixa na fatura do mês e as parcelas diminuem sozinhas; não conta em dobro.
 
+**Parcelado (jeito mais simples)** `POST /api/parcelados`
+```json
+{"kind":"cartao","description":"Geladeira","cardName":"Nubank","installmentCents":25000,"installments":10,"currentInstallment":8}
+{"kind":"carne","description":"Armário da cozinha","installmentCents":18000,"installments":12,"currentInstallment":5,"dueDay":15,"shared":true}
+```
+`kind`: `cartao`, `carne` ou `boleto`. Cartão não tem vencimento aqui (a conta do cartão fica em Contas, com o mesmo nome). Carnê/boleto precisa de `dueDay` e já cria a conta fixa em Contas (ou liga na que tem o mesmo nome). Pagar a conta em Contas baixa a parcela; a resposta do pagamento traz `parcelas` com a parcela paga e a próxima.
+
 **Cartão, carnê ou cartão de outra pessoa** `POST /api/cards`
 ```json
 {"name":"Nubank","kind":"cartao","owner":"eu","closingDay":3,"dueDay":10,"limitCents":500000}

@@ -148,46 +148,68 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await expect(a.getByText('Gasto lançado.')).toBeVisible();
   await shot(a, '15-gastos');
 
-  // Compra parcelada antiga: parcela 8 de 10
-  await a.goto('/parcelas');
+  // Parcelas: cadastro único (cartão só com o nome; carnê com vencimento já cria a conta fixa)
+  await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Parcelas' }).click();
   await a.getByRole('button', { name: '+ Parcelado' }).click();
-  await a.getByLabel('O que foi comprado').fill('Geladeira');
-  await a.getByLabel('Parcela', { exact: true }).fill('250');
-  await a.getByLabel('Qual parcela vem na fatura deste mês?').fill('8');
-  await a.getByRole('button', { name: 'Lançar compra' }).click();
-  await expect(a.getByText('Compra parcelada lançada.')).toBeVisible();
-  // Parcela em carnê (sem cartão)
+  await a.getByLabel('O que foi parcelado').fill('Geladeira');
+  await a.getByLabel('Em qual cartão?').fill('Roxinho');
+  await a.getByLabel('Valor da parcela').fill('250');
+  await a.getByLabel('Estou na parcela').fill('8');
+  await a.getByLabel('De quantas').fill('10');
+  await a.getByRole('button', { name: 'Cadastrar parcelado' }).click();
+  await expect(a.getByText('Parcelado cadastrado.')).toBeVisible();
   await a.getByRole('button', { name: '+ Parcelado' }).click();
-  await a.getByLabel('Onde é pago').selectOption('+novo');
-  await a.getByLabel('Nome (loja ou carnê)').fill('Carnê do armário');
-  await a.getByLabel('Vence dia').fill('15');
-  await a.getByRole('button', { name: 'Salvar', exact: true }).click();
-  await expect(a.getByText('Cadastrado.', { exact: true })).toBeVisible();
-  await a.getByLabel('Onde é pago').selectOption({ label: '🧾 Carnê do armário' });
-  await a.getByLabel('O que foi comprado').fill('Armário');
-  await a.getByLabel('Parcela', { exact: true }).fill('180');
-  await a.getByLabel('Nº de parcelas').fill('12');
-  await a.getByLabel('Qual parcela vem na fatura deste mês?').fill('5');
-  await a.getByRole('button', { name: 'Lançar compra' }).click();
-  await expect(a.getByText('Compra parcelada lançada.')).toBeVisible();
-  await a.getByRole('tab', { name: 'Parcelas' }).click();
+  await a.getByRole('radio', { name: /Carnê/ }).click();
+  await a.getByLabel('O que foi parcelado').fill('Armário da cozinha');
+  await a.getByLabel('Valor da parcela').fill('180');
+  await a.getByLabel('Estou na parcela').fill('5');
+  await a.getByLabel('De quantas').fill('12');
+  await a.getByLabel('Vence todo dia').fill('15');
+  await a.getByRole('button', { name: 'Cadastrar parcelado' }).click();
+  await expect(a.getByText('A conta fixa já está em Contas')).toBeVisible();
   await expect(a.locator('.item', { hasText: 'Geladeira' }).getByText('faltam 3 parcelas')).toBeVisible();
-  await expect(a.locator('.item', { hasText: 'Armário' }).getByText('faltam 8 parcelas')).toBeVisible();
-  // Conta fixa com o mesmo nome do carnê: pagar a conta dá baixa na parcela
+  await expect(a.locator('.item', { hasText: 'Armário da cozinha' }).getByText('faltam 8 parcelas')).toBeVisible();
+  await expect(a.getByRole('heading', { name: /Roxinho/ })).toBeVisible();
+  // Pagar a conta do carnê em Contas baixa a parcela e diz qual é a próxima
+  await a.goto('/contas');
+  await a.getByRole('button', { name: /Armário da cozinha/ }).click();
+  await a.getByRole('button', { name: '✓ Marcar como paga' }).click();
+  await expect(a.getByText('parcela 5 de 12 paga. A próxima é a 6 de 12.')).toBeVisible();
+  await a.getByRole('button', { name: 'Fechar' }).click();
+  // Conta do cartão em Contas (mesmo nome): pagar baixa as parcelas do cartão
+  await a.getByRole('button', { name: '+ Nova conta' }).click();
+  await a.getByLabel('Nome da conta').fill('Roxinho');
+  await a.getByLabel('Valor').fill('1200');
+  await a.getByLabel('Vence todo dia').fill('5');
+  await expect(a.getByText('Pagar esta conta dá baixa em "Roxinho"')).toBeVisible();
+  await a.getByRole('button', { name: 'Cadastrar conta' }).click();
+  await a.getByRole('button', { name: /Roxinho/ }).click();
+  await a.getByRole('button', { name: '✓ Marcar como paga' }).click();
+  await expect(a.getByText(/Geladeira/).last()).toBeVisible();
+  await a.getByRole('button', { name: 'Fechar' }).click();
+  await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Parcelas' }).click();
+  await expect(a.locator('.item', { hasText: 'Armário da cozinha' }).getByText('faltam 7 parcelas')).toBeVisible();
+  await expect(a.locator('.item', { hasText: 'Geladeira' }).getByText('faltam 2 parcelas')).toBeVisible();
+  // Conta fixa marcada como boleto parcelado (pela tela de Contas) também cria as parcelas
   await a.goto('/contas');
   await a.getByRole('button', { name: '+ Nova conta' }).click();
-  await a.getByLabel('Nome da conta').fill('Carnê do armário');
-  await a.getByLabel('Valor').fill('180');
-  await a.getByLabel('Vence todo dia').fill('15');
-  await expect(a.getByText('Pagar esta conta dá baixa em "Carnê do armário"')).toBeVisible();
+  await a.getByLabel('Nome da conta').fill('Curso de inglês');
+  await a.getByLabel('Valor').fill('200');
+  await a.getByLabel('Vence todo dia').fill('20');
+  await a.getByLabel('Que tipo de conta é?').selectOption('boleto');
+  await a.getByLabel('Total de parcelas').fill('6');
+  await a.getByLabel('Nº da parcela deste mês').fill('2');
   await a.getByRole('button', { name: 'Cadastrar conta' }).click();
-  await a.getByRole('button', { name: /Carnê do armário/ }).click();
-  await a.getByRole('button', { name: '✓ Marcar como paga' }).click();
-  await expect(a.getByText('Conta marcada como paga.')).toBeVisible();
-  await a.getByRole('button', { name: 'Fechar' }).click();
-  await a.goto('/parcelas?aba=parcelas');
-  await expect(a.locator('.item', { hasText: 'Armário' }).getByText('faltam 7 parcelas')).toBeVisible();
+  await expect(a.getByText('Conta cadastrada.')).toBeVisible();
+  await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Parcelas' }).click();
+  await expect(a.locator('.item', { hasText: 'Curso de inglês' }).getByText('faltam 5 parcelas')).toBeVisible();
+  await expect(a.getByText('Ainda falta pagar')).toBeVisible();
   await shot(a, '16-parcelas');
+  // Aba Cartões: só fechamento e vencimento, com a conta ligada em Contas
+  await a.getByRole('tab', { name: 'Cartões (fechamento)' }).click();
+  await expect(a.locator('.item', { hasText: 'Roxinho' }).getByText(/Fecha dia 25 · vence dia 5/)).toBeVisible();
+  await expect(a.getByText('🔗 Conta em Contas: Roxinho')).toBeVisible();
+  await shot(a, '17-cartoes');
 
   // Meta com quadradinhos; Bruninho marca um e Ana vê
   await a.goto('/metas');

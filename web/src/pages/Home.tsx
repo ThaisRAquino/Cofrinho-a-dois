@@ -38,7 +38,7 @@ const MODULOS = [
   ['/contas', '🧾', 'Contas do mês', 'Vencimentos e comprovantes'],
   ['/gastos', '🛒', 'Gastos', 'Com foto da notinha'],
   ['/metas', '🪙', 'Metas', 'Desafio dos quadradinhos'],
-  ['/parcelas', '💳', 'Cartões e parcelas', 'Faturas e quanto falta'],
+  ['/parcelas', '💳', 'Parcelas', 'Em qual parcela e quando acaba'],
   ['/entradas', '💰', 'Entradas', 'Salários e extras'],
   ['/lembretes', '⏰', 'Lembretes', 'Avisos nos dias escolhidos'],
 ] as const;
@@ -149,21 +149,6 @@ export function Home() {
                 </ul>
               </>
             )}
-            {d.invoices.filter((i) => !i.paidAt && !i.inBills).length > 0 && (
-              <ul className="lista">
-                {d.invoices
-                  .filter((i) => !i.paidAt && !i.inBills)
-                  .map((i) => (
-                    <li key={i.cardId}>
-                      <Link to="/parcelas" style={{ flex: 1 }}>
-                        💳 Fatura {i.cardName}
-                      </Link>
-                      <span className="quando">{diaMes(i.dueDate)}</span>
-                      <b>{brl(i.totalCents)}</b>
-                    </li>
-                  ))}
-              </ul>
-            )}
           </section>
 
           {d.topExpenses.length > 0 && (
@@ -189,7 +174,7 @@ export function Home() {
             <section className="cartao" aria-labelledby="t-parc">
               <div className="titulo-cartao">
                 <h2 id="t-parc">Parcelas terminando</h2>
-                <Link to="/parcelas?aba=parcelas" className="botao-link">
+                <Link to="/parcelas" className="botao-link">
                   ver todas
                 </Link>
               </div>

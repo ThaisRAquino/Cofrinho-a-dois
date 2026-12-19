@@ -235,7 +235,7 @@ const FORMAS_RAPIDAS = ['pix', 'debito', 'credito', 'dinheiro', 'boleto', 'trans
 function FormGasto({ e, onClose }: { e: Expense | null; onClose: () => void }) {
   const me = useMe().data!;
   const cards = useCards();
-  const ativos = cards.data?.cards.filter((c) => !c.archived && c.kind !== 'carne') ?? [];
+  const ativos = cards.data?.cards.filter((c) => !c.archived && c.kind !== 'carne' && c.kind !== 'boleto') ?? [];
   const { busy, erro, setErro, run } = useAcao();
   const [valor, setValor] = useState<number | null>(e?.amountCents ?? null);
   const [desc, setDesc] = useState(e?.description ?? '');

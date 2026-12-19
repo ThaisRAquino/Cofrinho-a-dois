@@ -6,14 +6,15 @@ import { notifyPartner } from '../lib/push';
 import { brl } from '../lib/money';
 import { z } from 'zod';
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
-import { attachments, billMonths, bills, cards } from '../db/schema';
+import { attachments, billMonths, bills, cards, purchases } from '../db/schema';
 import { notifyFinishedParcels, syncInvoiceFromBill } from '../lib/links';
 import type { Db } from '../db/client';
 import { requireUser, type SessionUser } from '../auth/sessions';
 import { badRequest, conflict, notFound } from '../errors';
 import { logActivity } from '../lib/activity';
 import { assertOwner, assertVisible, canSee, CATEGORIAS, FORMAS_PAGAMENTO, onlyFor, patchOf } from '../lib/items';
-import { DATE_RE, MONTH_RE, dueDateIn, monthDiff, spMonth, spToday } from '../lib/time';
+import { parcelIn } from '../lib/finance';
+import { DATE_RE, MONTH_RE, addMonths, dueDateIn, monthDiff, spMonth, spToday } from '../lib/time';
 
 type Bill = typeof bills.$inferSelect;
 type BillMonth = typeof billMonths.$inferSelect;
@@ -34,6 +35,14 @@ const billInput = z.object({
   notes: z.string().trim().max(300).nullable().optional(),
   /** Esta conta paga a fatura/carnê deste cartão (ligação). */
   cardId: z.uuid('cardId: cartão inválido.').nullable().optional(),
+  /** Conta que é um carnê/boleto parcelado: cria o parcelamento junto, já ligado. */
+  parcelado: z
+    .object({
+      kind: z.enum(['carne', 'boleto']).default('carne'),
+      installments: z.number().int().min(2, 'parcelado.installments: no mínimo 2 parcelas.').max(480, 'parcelado.installments: no máximo 480.'),
+      currentInstallment: z.number().int().min(1, 'parcelado.currentInstallment: de 1 em diante.').default(1),
+    })
+    .optional(),
 });
 
 /** A conta vale para este mês? (começou, não terminou e não foi arquivada antes) */
@@ -161,6 +170,53 @@ export async function billRoutes(app: FastifyInstance) {
     return cardId;
   }
 
+  type Parcelado = { kind: 'carne' | 'boleto'; installments: number; currentInstallment: number };
+  /**
+   * Conta de carnê/boleto parcelado: cria (ou reaproveita, pelo nome) o carnê com o parcelamento.
+   * A parcela de `month` é a `currentInstallment`; as anteriores contam como pagas.
+   */
+  async function createParcelado(
+    user: SessionUser,
+    b: { name: string; amountCents: number; dueDay: number; category: string; remindDaysBefore: number; ownerId: string; shared: boolean },
+    month: string,
+    pz: Parcelado,
+  ) {
+    if (pz.currentInstallment > pz.installments) throw badRequest('parcelado.currentInstallment: não pode passar do total de parcelas.');
+    const firstMonth = addMonths(month, -(pz.currentInstallment - 1));
+    const lastMonth = addMonths(firstMonth, pz.installments - 1);
+    const cardName = b.name.slice(0, 40);
+    const existing = (await db.select().from(cards).where(and(eq(cards.coupleId, user.coupleId), isNull(cards.archivedAt)))).find(
+      (c) => canSee(c, user) && sameText(c.name, cardName),
+    );
+    if (existing) return { cardId: existing.id, lastMonth };
+    const [c] = await db
+      .insert(cards)
+      .values({
+        coupleId: user.coupleId,
+        name: cardName,
+        kind: pz.kind,
+        closingDay: b.dueDay,
+        dueDay: b.dueDay,
+        limitCents: null,
+        ownerId: b.ownerId,
+        shared: b.shared,
+        remindDaysBefore: b.remindDaysBefore,
+      })
+      .returning();
+    await db.insert(purchases).values({
+      coupleId: user.coupleId,
+      cardId: c.id,
+      ownerId: b.ownerId,
+      description: b.name,
+      totalCents: b.amountCents * pz.installments,
+      installments: pz.installments,
+      firstMonth,
+      category: b.category,
+      purchaseDate: null,
+    });
+    return { cardId: c.id, lastMonth };
+  }
+
   /** Cadastra uma conta. Pelo assistente: aceita o formato dele e não duplica conta igual. */
   async function createBill(req: FastifyRequest, raw: unknown) {
     const user = requireUser(req);
@@ -178,6 +234,13 @@ export async function billRoutes(app: FastifyInstance) {
       );
       if (same) return { bill: same, jaExistia: true };
     }
+    let cardId = await checkCard(user, body.cardId);
+    let endMonth = body.endMonth ?? null;
+    if (body.parcelado && !cardId) {
+      const r = await createParcelado(user, { ...body, ...own }, start, body.parcelado);
+      cardId = r.cardId;
+      if (!endMonth) endMonth = r.lastMonth;
+    }
     const [b] = await db
       .insert(bills)
       .values({
@@ -192,9 +255,9 @@ export async function billRoutes(app: FastifyInstance) {
         shared: own.shared,
         remindDaysBefore: body.remindDaysBefore,
         startMonth: start,
-        endMonth: body.endMonth ?? null,
+        endMonth,
         notes: body.notes ?? null,
-        cardId: await checkCard(user, body.cardId),
+        cardId,
       })
       .returning();
     await logActivity(db, user.coupleId, actorOf(req), 'bill.created', 'bill', b.id, { name: b.name, amountCents: b.amountCents }, onlyFor(b));
@@ -231,6 +294,25 @@ export async function billRoutes(app: FastifyInstance) {
     const b = await load(user, req.params.id);
     const body = patchOf(billInput).extend({ version: z.number().int() }).parse(req.body);
     if (body.shared !== undefined && body.shared !== b.shared) assertOwner(b, user);
+    // Virou carnê/boleto parcelado agora: cria o parcelamento e liga.
+    let novoParcelado: { cardId: string; lastMonth: string } | null = null;
+    if (body.parcelado && !b.cardId && !body.cardId) {
+      novoParcelado = await createParcelado(
+        user,
+        {
+          name: body.name ?? b.name,
+          amountCents: body.amountCents ?? b.amountCents,
+          dueDay: body.dueDay ?? b.dueDay,
+          category: body.category ?? b.category,
+          remindDaysBefore: body.remindDaysBefore ?? b.remindDaysBefore,
+          ownerId: b.ownerId,
+          shared: body.shared ?? b.shared,
+        },
+        spMonth(),
+        body.parcelado,
+      );
+      if (body.endMonth === undefined && !b.endMonth) body.endMonth = novoParcelado.lastMonth;
+    }
     const [u] = await db
       .update(bills)
       .set({
@@ -243,7 +325,7 @@ export async function billRoutes(app: FastifyInstance) {
         ...(body.remindDaysBefore !== undefined && { remindDaysBefore: body.remindDaysBefore }),
         ...(body.endMonth !== undefined && { endMonth: body.endMonth }),
         ...(body.notes !== undefined && { notes: body.notes }),
-        ...(body.cardId !== undefined && { cardId: await checkCard(user, body.cardId) }),
+        ...(novoParcelado ? { cardId: novoParcelado.cardId } : body.cardId !== undefined && { cardId: await checkCard(user, body.cardId) }),
         version: body.version + 1,
         updatedAt: new Date(),
       })
@@ -269,6 +351,11 @@ export async function billRoutes(app: FastifyInstance) {
           })
           .where(eq(billMonths.id, bm.id));
       }
+    }
+    if (novoParcelado) {
+      // Se a conta deste mês já estava paga, a parcela deste mês também fica.
+      const [bm] = await db.select().from(billMonths).where(and(eq(billMonths.billId, u.id), eq(billMonths.month, spMonth())));
+      if (bm?.paidAt) await syncInvoiceFromBill(db, u, bm.month, { paidAt: bm.paidAt, paidBy: bm.paidBy ?? user.id, amountCents: bm.paidAmountCents ?? bm.amountCents });
     }
     await logActivity(db, user.coupleId, actorOf(req), 'bill.updated', 'bill', b.id, { name: u.name }, onlyFor(u));
     changed(user);
@@ -340,9 +427,17 @@ export async function billRoutes(app: FastifyInstance) {
       .set({ paidAt, paidBy: user.id, paidAmountCents: body.paidAmountCents ?? bm.amountCents, version: bm.version + 1, updatedAt: new Date() })
       .where(and(eq(billMonths.id, bm.id), isNull(billMonths.paidAt)))
       .returning();
+    let parcelas: { description: string; number: number; of: number; next: number | null }[] = [];
     if (u) {
       // Ligada a cartão/carnê: a fatura do mês fica paga junto (as parcelas diminuem sozinhas).
       const card = await syncInvoiceFromBill(db, b, bm.month, { paidAt, paidBy: user.id, amountCents: u.paidAmountCents ?? u.amountCents });
+      if (card) {
+        const ps = await db.select().from(purchases).where(and(eq(purchases.cardId, card.id), isNull(purchases.deletedAt)));
+        parcelas = ps.flatMap((p) => {
+          const x = parcelIn(p, bm.month);
+          return x ? [{ description: p.description, number: x.number, of: p.installments, next: x.number < p.installments ? x.number + 1 : null }] : [];
+        });
+      }
       if (card) void notifyFinishedParcels(db, app.deps.pusher, card, bm.month, (e) => app.log.error(e));
       await logActivity(db, user.coupleId, actorOf(req), 'bill.paid', 'bill', b.id, { name: b.name, month: bm.month, amountCents: u.paidAmountCents }, onlyFor(b));
       changed(user);
@@ -356,7 +451,7 @@ export async function billRoutes(app: FastifyInstance) {
         }, (e) => app.log.error(e, 'falha no aviso de pagamento'));
       }
     }
-    return { ok: true };
+    return { ok: true, parcelas };
   });
 
   app.post<{ Params: { id: string; month: string } }>('/api/bills/:id/months/:month/unpay', async (req) => {

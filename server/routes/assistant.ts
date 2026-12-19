@@ -35,7 +35,7 @@ export async function assistantRoutes(app: FastifyInstance) {
         'Corrigir conta: PATCH /api/bills/:id; valor só de um mês: PATCH /api/bills/:id/months/AAAA-MM',
         'Marcar conta paga: POST /api/bills/:id/months/AAAA-MM/pay',
         'Cartões, carnês e faturas: GET /api/cards?month=AAAA-MM; cadastrar: POST /api/cards; corrigir: PATCH /api/cards/:id',
-        'Parcelamentos: GET /api/purchases?month=AAAA-MM; cadastrar: POST /api/purchases; importar: POST /api/purchases/import; corrigir: PATCH /api/purchases/:id',
+        'Parcelamentos: GET /api/purchases?month=AAAA-MM; cadastrar: POST /api/purchases; importar: POST /api/purchases/import; corrigir: PATCH /api/purchases/:id; parcelado simples (cartão sem vencimento, ou carnê/boleto que já cria a conta fixa): POST /api/parcelados',
         'Gastos: GET/POST /api/expenses; corrigir: PATCH /api/expenses/:id',
         'Entradas: GET/POST /api/incomes; corrigir: PATCH /api/incomes/:id',
         'Metas: GET /api/goals, POST /api/goals, PATCH /api/goals/:id, marcar quadradinho POST /api/goals/:id/marks, comentar POST /api/goals/:id/comments',

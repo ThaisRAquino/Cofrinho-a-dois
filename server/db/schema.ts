@@ -413,6 +413,8 @@ export const cards = pgTable(
     limitCents: integer('limit_cents'),
     shared: boolean().notNull().default(false),
     remindDaysBefore: integer('remind_days_before').notNull().default(3),
+    /** Cartão com fechamento cadastrado: avisa antes de fechar para atualizar a conta em Contas. */
+    notifyClosing: boolean('notify_closing').notNull().default(false),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     version: integer().notNull().default(1),
     createdAt: now(),

@@ -58,6 +58,7 @@ const ALLOWED: [string, RegExp][] = [
   ['POST', /^\/api\/cards$/],
   ['PATCH', new RegExp(`^/api/cards/${ID}$`)],
   ['POST', /^\/api\/purchases$/],
+  ['POST', /^\/api\/parcelados$/],
   ['PATCH', new RegExp(`^/api/purchases/${ID}$`)],
   ['PATCH', new RegExp(`^/api/expenses/${ID}$`)],
   ['PATCH', new RegExp(`^/api/incomes/${ID}$`)],

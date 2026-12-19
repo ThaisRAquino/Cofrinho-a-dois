@@ -7,7 +7,7 @@ import { notifyPartner } from '../lib/push';
 import { brl } from '../lib/money';
 import { z } from 'zod';
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
-import { cardInvoices, cards, expenses, purchases } from '../db/schema';
+import { bills, cardInvoices, cards, expenses, purchases } from '../db/schema';
 import type { Db } from '../db/client';
 import { requireUser, type SessionUser } from '../auth/sessions';
 import { actorOf } from '../auth/apiKeys';
@@ -23,7 +23,7 @@ type Purchase = typeof purchases.$inferSelect;
 const cents = z.number().int('Valor inválido.').min(1, 'Informe o valor.').max(100_000_000, 'Valor alto demais.');
 const day = z.number().int().min(1, 'Dia de 1 a 31.').max(31, 'Dia de 1 a 31.');
 
-export const KINDS = ['cartao', 'carne', 'terceiro'] as const;
+export const KINDS = ['cartao', 'carne', 'boleto', 'terceiro'] as const;
 const cardInput = z.object({
   name: z.string().trim().min(1, 'Dê um nome.').max(40, 'Nome com até 40 letras.'),
   kind: z.enum(KINDS).default('cartao'),
@@ -168,6 +168,7 @@ export async function cardRoutes(app: FastifyInstance) {
         ownerId: c.ownerId,
         shared: c.shared,
         remindDaysBefore: c.remindDaysBefore,
+        notifyClosing: c.notifyClosing,
         archived: !!c.archivedAt,
         version: c.version,
         // Limite comprometido: tudo que ainda falta pagar, desta fatura em diante.
@@ -192,7 +193,15 @@ export async function cardRoutes(app: FastifyInstance) {
     }
     const [c] = await db
       .insert(cards)
-      .values({ coupleId: user.coupleId, ...b, ownerId: own.ownerId, shared: own.shared, closingDay: b.closingDay ?? b.dueDay, limitCents: b.limitCents ?? null })
+      .values({
+        coupleId: user.coupleId,
+        ...b,
+        ownerId: own.ownerId,
+        shared: own.shared,
+        closingDay: b.closingDay ?? b.dueDay,
+        limitCents: b.limitCents ?? null,
+        notifyClosing: (b.kind === 'cartao' || b.kind === 'terceiro') && b.closingDay !== undefined,
+      })
       .returning();
     await logActivity(db, user.coupleId, actorOf(req), 'card.created', 'card', c.id, { name: c.name }, onlyFor(c));
     return { card: c, jaExistia: false };
@@ -225,7 +234,7 @@ export async function cardRoutes(app: FastifyInstance) {
       .set({
         ...(b.name !== undefined && { name: b.name }),
         ...(b.kind !== undefined && { kind: b.kind }),
-        ...(b.closingDay !== undefined && { closingDay: b.closingDay }),
+        ...(b.closingDay !== undefined && { closingDay: b.closingDay, notifyClosing: true }),
         ...(b.dueDay !== undefined && { dueDay: b.dueDay }),
         ...(b.limitCents !== undefined && { limitCents: b.limitCents }),
         ...(b.shared !== undefined && { shared: b.shared }),
@@ -288,7 +297,7 @@ export async function cardRoutes(app: FastifyInstance) {
       changed(user);
       if (c.shared) {
         notifyPartner(db, app.deps.pusher, user, 'invoice.paid', `${c.id}:${req.params.month}:${rows[0].id}:${Date.now()}`, {
-          title: `${c.kind === 'carne' ? 'Parcela' : 'Fatura'} ${c.name} paga`,
+          title: `${c.kind === 'carne' || c.kind === 'boleto' ? 'Parcela' : 'Fatura'} ${c.name} paga`,
           body: `${req.apiKeyId ? 'Assistente' : user.displayName} marcou como paga: ${brl(values.paidAmountCents)}.`,
           url: `/parcelas?mes=${req.params.month}`,
           tag: `fatura-paga-${c.id}-${req.params.month}`,
@@ -415,6 +424,99 @@ export async function cardRoutes(app: FastifyInstance) {
     changed(user);
     hub.publish(user.coupleId, { type: 'expenses.changed', by: user.id });
     return importSummary(results);
+  });
+
+  /**
+   * Cadastro único de parcelado (tela Parcelas).
+   * - Cartão: só o nome do cartão (sem vencimento); as parcelas baixam quando a conta do cartão em Contas é paga.
+   * - Carnê/boleto: com vencimento; cria também a conta fixa em Contas (ou liga na que já tem o mesmo nome).
+   */
+  const parceladoInput = z.object({
+    kind: z.enum(['cartao', 'carne', 'boleto']),
+    description: z.string().trim().min(1, 'Diga o que foi parcelado.').max(60, 'Até 60 letras.'),
+    cardName: z.string().trim().max(40, 'Nome do cartão com até 40 letras.').optional(),
+    installmentCents: cents,
+    installments: z.number().int().min(1, 'Total de parcelas: de 1 em diante.').max(480, 'No máximo 480 parcelas.'),
+    currentInstallment: z.number().int().min(1, 'Parcela atual: de 1 em diante.').default(1),
+    dueDay: day.optional(),
+    category: z.enum(CATEGORIAS).default('outros'),
+    shared: z.boolean().default(false),
+  });
+  app.post('/api/parcelados', async (req, reply) => {
+    const user = requireUser(req);
+    const b = parceladoInput.parse(req.body);
+    if (b.currentInstallment > b.installments) throw badRequest('currentInstallment: a parcela atual não pode passar do total.');
+    const cur = spMonth();
+    const firstMonth = addMonths(cur, -(b.currentInstallment - 1));
+    const lastMonth = addMonths(firstMonth, b.installments - 1);
+    const mine = (await visibleCards(db, user)).filter((c) => !c.archivedAt);
+    let card: Card;
+    let billId: string | null = null;
+    if (b.kind === 'cartao') {
+      if (!b.cardName) throw badRequest('cardName: diga em qual cartão (ex.: Nubank).');
+      const found = mine.find((c) => (c.kind === 'cartao' || c.kind === 'terceiro') && sameText(c.name, b.cardName!));
+      card =
+        found ??
+        (
+          await db
+            .insert(cards)
+            .values({ coupleId: user.coupleId, name: b.cardName, kind: 'cartao', closingDay: 1, dueDay: 1, limitCents: null, ownerId: user.id, shared: b.shared, remindDaysBefore: 0 })
+            .returning()
+        )[0];
+    } else {
+      if (!b.dueDay) throw badRequest('dueDay: informe o dia do vencimento.');
+      const name = b.description.slice(0, 40);
+      const found = mine.find((c) => (c.kind === 'carne' || c.kind === 'boleto') && sameText(c.name, name));
+      if (found) throw badRequest('description: já existe um carnê/boleto com esse nome. Use outro nome.');
+      [card] = await db
+        .insert(cards)
+        .values({ coupleId: user.coupleId, name, kind: b.kind, closingDay: b.dueDay, dueDay: b.dueDay, limitCents: null, ownerId: user.id, shared: b.shared, remindDaysBefore: 2 })
+        .returning();
+      // Conta fixa em Contas: liga na que já existe com o mesmo nome, ou cria.
+      const existing = (await visibleBills(db, user)).find((x) => !x.archivedAt && (sameText(x.name, b.description) || sameText(x.name, name)));
+      if (existing) {
+        await db.update(bills).set({ cardId: card.id, endMonth: existing.endMonth ?? lastMonth, updatedAt: new Date(), version: existing.version + 1 }).where(eq(bills.id, existing.id));
+        billId = existing.id;
+      } else {
+        const [nb] = await db
+          .insert(bills)
+          .values({
+            coupleId: user.coupleId,
+            ownerId: user.id,
+            createdBy: user.id,
+            name: b.description,
+            amountCents: b.installmentCents,
+            dueDay: b.dueDay,
+            category: b.category,
+            paymentMethod: 'boleto',
+            shared: b.shared,
+            remindDaysBefore: 2,
+            startMonth: cur,
+            endMonth: lastMonth,
+            cardId: card.id,
+          })
+          .returning();
+        billId = nb.id;
+      }
+    }
+    const [p] = await db
+      .insert(purchases)
+      .values({
+        coupleId: user.coupleId,
+        cardId: card.id,
+        ownerId: user.id,
+        description: b.description,
+        totalCents: b.installmentCents * b.installments,
+        installments: b.installments,
+        firstMonth,
+        category: b.category,
+        purchaseDate: null,
+      })
+      .returning();
+    await logActivity(db, user.coupleId, actorOf(req), 'purchase.created', 'purchase', p.id, { name: p.description, amountCents: p.totalCents, installments: p.installments }, onlyFor(card));
+    changed(user);
+    hub.publish(user.coupleId, { type: 'bills.changed', by: user.id });
+    return reply.code(201).send({ ...purchaseView(p), cardName: card.name, kind: card.kind, billId });
   });
 
   app.patch<{ Params: { id: string } }>('/api/purchases/:id', async (req) => {

@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { del, get, patch, post } from '../api';
 import { useMe } from '../hooks';
-import { Loading } from '../components/Layout';
+import { Loading, toast } from '../components/Layout';
 import { ICONE_TIPO, useCards } from './Cards';
 import {
   Anexos,
@@ -62,11 +62,29 @@ interface BillItem {
 interface BillsResponse {
   month: string;
   items: BillItem[];
-  totals: { totalCents: number; paidCents: number; pendingCents: number; count: number; paidCount: number };
+  totals: {
+    totalCents: number;
+    paidCents: number;
+    pendingCents: number;
+    count: number;
+    paidCount: number;
+  };
   archived: { id: string; name: string }[];
 }
 
-const KEYS = [['bills']];
+const KEYS = [['bills'], ['purchases'], ['cards']];
+
+type PagoResp = { ok: boolean; parcelas?: { description: string; number: number; of: number; next: number | null }[] };
+/** Mensagem depois de pagar: se a conta baixou parcelas, diz qual foi e qual é a próxima. */
+function msgPago(r: PagoResp | undefined) {
+  const ps = r?.parcelas ?? [];
+  if (ps.length === 0) return 'Conta marcada como paga.';
+  if (ps.length === 1) {
+    const p = ps[0];
+    return p.next ? `Paga. ${p.description}: parcela ${p.number} de ${p.of} paga. A próxima é a ${p.next} de ${p.of}.` : `Paga. ${p.description}: última parcela paga. Acabou! 🏁`;
+  }
+  return `Paga. ${ps.length} parcelas baixaram: ${ps.map((p) => `${p.description} ${p.number}/${p.of}`).join(', ')}.`;
+}
 
 export function statusTexto(s: BillItem['month']['status'], due: string) {
   if (s === 'paga') return 'Paga';
@@ -83,7 +101,10 @@ export function Bills() {
   const me = useMe().data!;
   const [mes, setMes] = useMes();
   const [sp, setSp] = useSearchParams();
-  const q = useQuery({ queryKey: ['bills', mes], queryFn: () => get<BillsResponse>(`/api/bills?month=${mes}`) });
+  const q = useQuery({
+    queryKey: ['bills', mes],
+    queryFn: () => get<BillsResponse>(`/api/bills?month=${mes}`),
+  });
   const [aberta, setAberta] = useState<string | null>(sp.get('conta'));
   const [form, setForm] = useState<BillItem | 'nova' | null>(null);
 
@@ -100,11 +121,11 @@ export function Bills() {
   const data = q.data;
   const atual = data?.items.find((i) => i.id === aberta) ?? null;
   const grupos = data
-    ? [
+    ? ([
         ['Atrasadas', data.items.filter((i) => i.month.status === 'atrasada')],
         ['A pagar', data.items.filter((i) => i.month.status === 'vence_hoje' || i.month.status === 'a_vencer')],
         ['Pagas', data.items.filter((i) => i.month.status === 'paga')],
-      ] as const
+      ] as const)
     : [];
 
   return (
@@ -137,9 +158,7 @@ export function Bills() {
             </div>
           </div>
           {data.items.length === 0 && (
-            <Vazio icone="🧾">
-              Nenhuma conta em {nomeMes(mes)}. Cadastre aluguel, luz, internet e outras contas fixas: elas se repetem todo mês e você recebe aviso no celular antes do vencimento.
-            </Vazio>
+            <Vazio icone="🧾">Nenhuma conta em {nomeMes(mes)}. Cadastre aluguel, luz, internet e outras contas fixas: elas se repetem todo mês e você recebe aviso no celular antes do vencimento.</Vazio>
           )}
           {grupos.map(([titulo, lista]) =>
             lista.length ? (
@@ -192,7 +211,17 @@ function Arquivadas({ items }: { items: { id: string; name: string }[] }) {
         {items.map((a) => (
           <li key={a.id}>
             <span style={{ flex: 1 }}>{a.name}</span>
-            <button type="button" className="botao texto" disabled={busy} onClick={() => run(() => post(`/api/bills/${a.id}/restore`), { ok: 'Conta restaurada.', keys: KEYS })}>
+            <button
+              type="button"
+              className="botao texto"
+              disabled={busy}
+              onClick={() =>
+                run(() => post(`/api/bills/${a.id}/restore`), {
+                  ok: 'Conta restaurada.',
+                  keys: KEYS,
+                })
+              }
+            >
               Restaurar
             </button>
           </li>
@@ -258,7 +287,15 @@ function Detalhe({ b, mes, onClose, onEdit }: { b: BillItem; mes: string; onClos
       <Erro msg={erro} />
       <div className="pilha">
         {!m.paidAt && !pagando && (
-          <button type="button" className="botao" disabled={busy} onClick={() => run(() => post(`/api/bills/${b.id}/months/${mes}/pay`, {}), { ok: 'Conta marcada como paga.', keys: KEYS })}>
+          <button
+            type="button"
+            className="botao"
+            disabled={busy}
+            onClick={async () => {
+              const r = await run(() => post<PagoResp>(`/api/bills/${b.id}/months/${mes}/pay`, {}), { keys: KEYS });
+              if (r) toast(msgPago(r));
+            }}
+          >
             ✓ Marcar como paga
           </button>
         )}
@@ -279,14 +316,27 @@ function Detalhe({ b, mes, onClose, onEdit }: { b: BillItem; mes: string; onClos
               type="button"
               className="botao"
               disabled={busy || !valorPago}
-              onClick={() => run(() => post(`/api/bills/${b.id}/months/${mes}/pay`, { paidAmountCents: valorPago, paidAt: dataPago }), { ok: 'Conta marcada como paga.', keys: KEYS })}
+              onClick={async () => {
+                const r = await run(() => post<PagoResp>(`/api/bills/${b.id}/months/${mes}/pay`, { paidAmountCents: valorPago, paidAt: dataPago }), { keys: KEYS });
+                if (r) toast(msgPago(r));
+              }}
             >
               Salvar pagamento
             </button>
           </div>
         )}
         {m.paidAt && (
-          <button type="button" className="botao secundario" disabled={busy} onClick={() => run(() => post(`/api/bills/${b.id}/months/${mes}/unpay`), { ok: 'Pagamento desfeito.', keys: KEYS })}>
+          <button
+            type="button"
+            className="botao secundario"
+            disabled={busy}
+            onClick={() =>
+              run(() => post(`/api/bills/${b.id}/months/${mes}/unpay`), {
+                ok: 'Pagamento desfeito.',
+                keys: KEYS,
+              })
+            }
+          >
             Desfazer pagamento
           </button>
         )}
@@ -300,7 +350,16 @@ function Detalhe({ b, mes, onClose, onEdit }: { b: BillItem; mes: string; onClos
                 className="botao secundario"
                 style={{ marginTop: 8 }}
                 disabled={busy || valorMes == null}
-                onClick={() => run(() => patch(`/api/bills/${b.id}/months/${mes}`, { amountCents: valorMes, version: m.version }), { ok: 'Valor do mês atualizado.', keys: KEYS })}
+                onClick={() =>
+                  run(
+                    () =>
+                      patch(`/api/bills/${b.id}/months/${mes}`, {
+                        amountCents: valorMes,
+                        version: m.version,
+                      }),
+                    { ok: 'Valor do mês atualizado.', keys: KEYS },
+                  )
+                }
               >
                 Salvar valor de {nomeMes(mes, false)}
               </button>
@@ -317,7 +376,10 @@ function Detalhe({ b, mes, onClose, onEdit }: { b: BillItem; mes: string; onClos
             disabled={busy}
             onClick={async () => {
               if (!confirm(`Excluir "${b.name}"? Ela sai deste mês e dos próximos. Os meses anteriores continuam no histórico.`)) return;
-              await run(() => del(`/api/bills/${b.id}`), { ok: 'Conta excluída.', keys: KEYS });
+              await run(() => del(`/api/bills/${b.id}`), {
+                ok: 'Conta excluída.',
+                keys: KEYS,
+              });
               onClose();
             }}
           >
@@ -364,6 +426,15 @@ function FormConta({ b, mes, onClose }: { b: BillItem | null; mes: string; onClo
   const [cardId, setCardId] = useState<string>(b?.cardId ?? '');
   const cartoes = useCards().data?.cards.filter((c) => !c.archived) ?? [];
   const ligadoPorNome = !cardId ? cartoes.find((c) => c.name.trim().toLowerCase() === nome.trim().toLowerCase()) : undefined;
+  const ligado = cardId ? cartoes.find((c) => c.id === cardId) : ligadoPorNome;
+  type TipoConta = 'comum' | 'fatura' | 'carne' | 'boleto';
+  const tipoDerivado: TipoConta = !ligado ? 'comum' : ligado.kind === 'carne' || ligado.kind === 'boleto' ? ligado.kind : 'fatura';
+  const [tipoEscolhido, setTipoEscolhido] = useState<TipoConta | null>(null);
+  const tipo = tipoEscolhido ?? tipoDerivado;
+  const [totalParc, setTotalParc] = useState('');
+  const [parcAtual, setParcAtual] = useState('1');
+  const opcoesLigar = cartoes.filter((c) => (tipo === 'fatura' ? c.kind === 'cartao' || c.kind === 'terceiro' : c.kind === tipo));
+  const criaParcelado = (tipo === 'carne' || tipo === 'boleto') && !cardId && !(ligadoPorNome && ligadoPorNome.kind === tipo);
 
   async function salvar(e: React.FormEvent) {
     e.preventDefault();
@@ -371,6 +442,12 @@ function FormConta({ b, mes, onClose }: { b: BillItem | null; mes: string; onClo
     if (!nome.trim()) return setErro('Dê um nome para a conta.');
     if (valor == null) return setErro('Informe o valor.');
     if (!d || d < 1 || d > 31) return setErro('Dia do vencimento de 1 a 31.');
+    const tot = Number(totalParc);
+    const atual = Number(parcAtual);
+    if (criaParcelado) {
+      if (!tot || tot < 2 || tot > 480) return setErro('Informe quantas parcelas são no total (de 2 a 480).');
+      if (!atual || atual < 1 || atual > tot) return setErro('A parcela deste mês precisa estar entre 1 e o total.');
+    }
     const body = {
       name: nome,
       amountCents: valor,
@@ -381,11 +458,17 @@ function FormConta({ b, mes, onClose }: { b: BillItem | null; mes: string; onClo
       shared,
       endMonth: temFim && fim ? fim : null,
       notes: notas.trim() || null,
-      cardId: cardId || null,
+      cardId: tipo === 'comum' ? null : cardId || null,
+      ...(criaParcelado && {
+        parcelado: { kind: tipo, installments: tot, currentInstallment: atual },
+      }),
     };
     const ok = b
       ? await run(() => patch(`/api/bills/${b.id}`, { ...body, version: b.version }), { ok: 'Conta atualizada.', keys: KEYS })
-      : await run(() => post('/api/bills', { ...body, startMonth: mes }), { ok: 'Conta cadastrada.', keys: KEYS });
+      : await run(() => post('/api/bills', { ...body, startMonth: mes }), {
+          ok: 'Conta cadastrada.',
+          keys: KEYS,
+        });
     if (ok) onClose();
   }
 
@@ -416,25 +499,54 @@ function FormConta({ b, mes, onClose }: { b: BillItem | null; mes: string; onClo
             ))}
           </select>
         </Campo>
-        {cartoes.length > 0 && (
+        <Campo id="tipo-conta" label="Que tipo de conta é?">
+          <select
+            id="tipo-conta"
+            value={tipo}
+            onChange={(e) => {
+              setTipoEscolhido(e.target.value as TipoConta);
+              setCardId('');
+            }}
+          >
+            <option value="comum">📌 Conta comum (luz, aluguel, internet...)</option>
+            <option value="fatura">💳 Fatura de cartão de crédito</option>
+            <option value="carne">🧾 Carnê parcelado</option>
+            <option value="boleto">📄 Boleto parcelado</option>
+          </select>
+        </Campo>
+        {tipo !== 'comum' && (opcoesLigar.length > 0 || tipo === 'fatura') && (
           <Campo
             id="ligada"
-            label="Esta conta paga a fatura ou carnê de"
+            label={tipo === 'fatura' ? 'Qual cartão?' : 'Já está cadastrado em Parcelas?'}
             dica={
-              cardId || ligadoPorNome
-                ? `Pagar esta conta dá baixa ${ligadoPorNome ? `em "${ligadoPorNome.name}" (mesmo nome)` : 'na fatura/carnê'} e as parcelas diminuem sozinhas. O valor não conta em dobro.`
-                : 'Use quando a conta fixa for o valor da fatura do cartão ou de um carnê (ex.: apartamento).'
+              ligado && (tipo === 'fatura' || ligado.kind === tipo)
+                ? `Pagar esta conta dá baixa ${ligadoPorNome ? `em "${ligadoPorNome.name}" (mesmo nome)` : `em "${ligado.name}"`} e as parcelas diminuem sozinhas. O valor não conta em dobro.`
+                : tipo === 'fatura'
+                  ? opcoesLigar.length
+                    ? 'Escolha o cartão. Pagar esta conta marca a fatura como paga e as parcelas diminuem.'
+                    : 'Cadastre o cartão em Parcelas > Cartões para ligar, ou use o mesmo nome do cartão.'
+                  : 'Se ainda não está, deixe em "Criar agora" e preencha as parcelas abaixo.'
             }
           >
             <select id="ligada" value={cardId} onChange={(e) => setCardId(e.target.value)}>
-              <option value="">{ligadoPorNome ? `Automático: ${ligadoPorNome.name}` : 'Nenhum'}</option>
-              {cartoes.map((c) => (
+              <option value="">{ligadoPorNome && (tipo === 'fatura' || ligadoPorNome.kind === tipo) ? `Automático: ${ligadoPorNome.name}` : tipo === 'fatura' ? 'Escolha' : 'Não, criar agora'}</option>
+              {opcoesLigar.map((c) => (
                 <option key={c.id} value={c.id}>
                   {ICONE_TIPO[c.kind]} {c.name}
                 </option>
               ))}
             </select>
           </Campo>
+        )}
+        {criaParcelado && (
+          <div className="grade-2">
+            <Campo id="parc-total" label="Total de parcelas">
+              <input id="parc-total" type="number" inputMode="numeric" min={2} max={480} value={totalParc} placeholder="Ex.: 10" onChange={(e) => setTotalParc(e.target.value)} />
+            </Campo>
+            <Campo id="parc-atual" label="Nº da parcela deste mês" dica="Ex.: 4 se esta é a 4ª">
+              <input id="parc-atual" type="number" inputMode="numeric" min={1} value={parcAtual} onChange={(e) => setParcAtual(e.target.value)} />
+            </Campo>
+          </div>
         )}
         <Campo id="aviso" label="Aviso no celular">
           <select id="aviso" value={aviso} onChange={(e) => setAviso(e.target.value)}>

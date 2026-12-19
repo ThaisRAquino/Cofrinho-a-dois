@@ -319,7 +319,8 @@ a:focus-visible {
   border-top: 1px solid var(--borda);
   display: flex;
   justify-content: space-around;
-  padding: 8px 8px calc(env(safe-area-inset-bottom) + 8px);
+  padding: 8px 4px calc(env(safe-area-inset-bottom) + 8px);
+  gap: 2px;
   z-index: 40;
 }
 .navegacao a {
@@ -329,7 +330,9 @@ a:focus-visible {
   font-size: 12px;
   text-decoration: none;
   color: var(--texto-suave);
-  min-width: 64px;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 84px;
   min-height: 48px;
   justify-content: center;
   border-radius: 12px;
@@ -1327,4 +1330,39 @@ details > summary.botao-link {
 .titulo-cartao h2 {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+/* Parcelas: resumo */
+.resumo-parcelas .tipos-parcelas {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.tipo-parcela {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas: 'ic nome valor' 'ic info valor';
+  column-gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--lilas-100);
+}
+.tipo-parcela > span[aria-hidden] {
+  grid-area: ic;
+  font-size: 22px;
+}
+.tipo-parcela b {
+  grid-area: nome;
+}
+.tipo-parcela small {
+  grid-area: info;
+  color: var(--texto-suave);
+}
+.tipo-parcela .valor-tipo {
+  grid-area: valor;
+  font-weight: 700;
+}
+.alerta-parcelas p {
+  margin: 4px 0;
 }

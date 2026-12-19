@@ -6,6 +6,7 @@ import { isLinked } from '../lib/links';
 import { pushOnce, type Pusher } from '../lib/push';
 import { addMonths, dayDiff, lastDayOfMonth, spMonth, spParts, spToday } from '../lib/time';
 import { brl } from '../lib/money';
+import { parcelIn } from '../lib/finance';
 import { ensureMonths } from '../routes/bills';
 
 export const BILL_HOUR = 9; // avisos de vencimento a partir das 9h (São Paulo)
@@ -35,7 +36,12 @@ export async function runNotifications(db: Db, pusher: Pusher, now = new Date(),
     const hit = days.includes(p.day) || (isLastDay && days.some((d) => d > p.day)); // dia 31 em mês de 30 dias → último dia
     if (!hit || p.hour < r.hour) continue;
     for (const uid of await recipients(db, r.coupleId, r.ownerId, r.shared)) {
-      const res = await pushOnce(db, pusher, { userId: uid, kind: 'reminder', ref: `${r.id}:${today}`, msg: { title: r.title, body: r.message || 'Lembrete do Cofrinho a Dois.', url: '/lembretes', tag: `lembrete-${r.id}` } }, log);
+      const res = await pushOnce(
+        db,
+        pusher,
+        { userId: uid, kind: 'reminder', ref: `${r.id}:${today}`, msg: { title: r.title, body: r.message || 'Lembrete do Cofrinho a Dois.', url: '/lembretes', tag: `lembrete-${r.id}` } },
+        log,
+      );
       if (res === 'sent') sent.push(`reminder:${r.id}:${uid}`);
     }
   }
@@ -64,12 +70,7 @@ export async function runNotifications(db: Db, pusher: Pusher, now = new Date(),
         if (!stage) continue;
         const body = `${brl(bm.amountCents)} · vencimento ${fmtDia(bm.dueDate)}. Toque para ver e marcar como paga.`;
         for (const uid of await recipients(db, b.coupleId, b.ownerId, b.shared)) {
-          const res = await pushOnce(
-            db,
-            pusher,
-            { userId: uid, kind: 'bill.due', ref: `${bm.id}:${stage}`, msg: { title, body, url: `/contas?mes=${bm.month}&conta=${b.id}`, tag: `conta-${bm.id}` } },
-            log,
-          );
+          const res = await pushOnce(db, pusher, { userId: uid, kind: 'bill.due', ref: `${bm.id}:${stage}`, msg: { title, body, url: `/contas?mes=${bm.month}&conta=${b.id}`, tag: `conta-${bm.id}` } }, log);
           if (res === 'sent') sent.push(`bill:${bm.id}:${stage}:${uid}`);
         }
       }
@@ -83,7 +84,8 @@ export async function runNotifications(db: Db, pusher: Pusher, now = new Date(),
       for (const inv of invs) {
         if (inv.paidAt || inv.totalCents <= 0) continue;
         const c = allCards.find((x) => x.id === inv.cardId)!;
-        // Ligado a uma conta fixa: o aviso já vem pela conta (não avisa duas vezes).
+        // Cartão: o vencimento vem pela conta da fatura em Contas. Carnê/boleto ligado também (não avisa duas vezes).
+        if (c.kind === 'cartao' || c.kind === 'terceiro') continue;
         if (all.some((b) => isLinked(b, c))) continue;
         const left = dayDiff(today, inv.dueDate);
         const name = `Fatura ${c.name}`;
@@ -102,14 +104,43 @@ export async function runNotifications(db: Db, pusher: Pusher, now = new Date(),
         if (!stage) continue;
         const body = `${brl(inv.totalCents)} · vencimento ${fmtDia(inv.dueDate)}. Toque para ver a fatura.`;
         for (const uid of await recipients(db, c.coupleId, c.ownerId, c.shared)) {
-          const res = await pushOnce(
-            db,
-            pusher,
-            { userId: uid, kind: 'invoice.due', ref: `${c.id}:${m}:${stage}`, msg: { title, body, url: `/parcelas?mes=${m}&cartao=${c.id}`, tag: `fatura-${c.id}-${m}` } },
-            log,
-          );
+          const res = await pushOnce(db, pusher, { userId: uid, kind: 'invoice.due', ref: `${c.id}:${m}:${stage}`, msg: { title, body, url: `/parcelas?mes=${m}&cartao=${c.id}`, tag: `fatura-${c.id}-${m}` } }, log);
           if (res === 'sent') sent.push(`invoice:${c.id}:${m}:${stage}:${uid}`);
         }
+      }
+    }
+
+    // 4) Fechamento do cartão: avisa antes de fechar para atualizar o valor da conta do cartão em Contas.
+    for (const c of allCards) {
+      if (!c.notifyClosing || (c.kind !== 'cartao' && c.kind !== 'terceiro')) continue;
+      // Próximo fechamento: este mês ou, se já passou, o do mês que vem.
+      let m = spMonth(now);
+      let closing = `${m}-${String(Math.min(c.closingDay, lastDayOfMonth(m))).padStart(2, '0')}`;
+      if (dayDiff(today, closing) < 0) {
+        m = addMonths(m, 1);
+        closing = `${m}-${String(Math.min(c.closingDay, lastDayOfMonth(m))).padStart(2, '0')}`;
+      }
+      const left = dayDiff(today, closing);
+      let stage: string | null = null;
+      let title = '';
+      if (left > 0 && left <= c.remindDaysBefore) {
+        stage = 'antes';
+        title = left === 1 ? `${c.name} fecha amanhã` : `${c.name} fecha em ${left} dias`;
+      } else if (left === 0) {
+        stage = 'hoje';
+        title = `${c.name} fecha hoje`;
+      }
+      if (!stage) continue;
+      const parcelas = allPurchases
+        .filter((x) => x.cardId === c.id)
+        .map((x) => parcelIn(x, m))
+        .reduce((s, x) => s + (x?.amountCents ?? 0), 0);
+      const linked = all.find((b) => !b.archivedAt && isLinked(b, c));
+      const body = `Confira o valor da fatura no app do banco e atualize ${linked ? `a conta "${linked.name}"` : 'a conta do cartão'} em Contas.${parcelas ? ` Parcelas lançadas aqui: ${brl(parcelas)}.` : ''}`;
+      const url = linked ? `/contas?conta=${linked.id}` : '/contas';
+      for (const uid of await recipients(db, c.coupleId, c.ownerId, c.shared)) {
+        const res = await pushOnce(db, pusher, { userId: uid, kind: 'card.closing', ref: `${c.id}:${closing}:${stage}`, msg: { title, body, url, tag: `fechamento-${c.id}` } }, log);
+        if (res === 'sent') sent.push(`closing:${c.id}:${closing}:${stage}:${uid}`);
       }
     }
   }

@@ -64,6 +64,13 @@
       "when": 1797717519427,
       "tag": "0008_conta_ligada",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797718861463,
+      "tag": "0009_fechamento_cartao",
+      "breakpoints": true
     }
   ]
 }
