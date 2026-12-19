@@ -36,7 +36,18 @@ export async function backupRoutes(app: FastifyInstance) {
       .limit(1);
     const view = (b?: typeof backupsTable.$inferSelect) =>
       b && { day: b.day, status: b.status, finishedAt: b.finishedAt, dbBytes: b.dbBytes, filesCopied: b.filesCopied, error: b.error };
+    // Teste rápido do bucket de arquivos (fotos/comprovantes), para diagnosticar pelo celular.
+    const storageMissing = (['STORAGE_BUCKET', 'STORAGE_ENDPOINT', 'STORAGE_ACCESS_KEY_ID', 'STORAGE_SECRET_ACCESS_KEY'] as const).filter(
+      (k) => env.NODE_ENV === 'production' && !env[k],
+    );
+    let storageError: string | null = null;
+    try {
+      await storage.exists('diagnostico/ping');
+    } catch (e) {
+      storageError = `${(e as any)?.name ?? 'erro'} ${(e as any)?.$metadata?.httpStatusCode ?? ''}`.trim().slice(0, 120);
+    }
     return {
+      files: { ok: !storageError && storageMissing.length === 0, missing: storageMissing, error: storageError },
       enabled: !!app.deps.backups,
       // Só os NOMES das variáveis vazias (nunca os valores), para ajudar a configurar.
       missing: app.deps.backups ? [] : missingBackupVars(env),

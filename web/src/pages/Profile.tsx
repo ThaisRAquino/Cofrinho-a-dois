@@ -240,6 +240,13 @@ function DataSafety() {
   return (
     <section className="cartao" aria-labelledby="seg">
       <h2 id="seg">Segurança dos dados</h2>
+      {d?.files && !d.files.ok && (
+        <div className="alerta erro">
+          Problema no bucket de arquivos (fotos).
+          {d.files.missing?.length ? <> Variáveis vazias: {d.files.missing.join(', ')}.</> : null}
+          {d.files.error ? <> Erro: {d.files.error}.</> : null}
+        </div>
+      )}
       {!d ? (
         <p className="quando">Carregando...</p>
       ) : !d.enabled ? (
