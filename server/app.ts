@@ -207,7 +207,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       },
     });
     app.setNotFoundHandler((req, reply) => {
-      if (req.url.startsWith('/api/') || req.method !== 'GET') {
+      if (req.url.startsWith('/api/') || req.method !== 'GET' || /\.[a-z0-9]+(\?.*)?$/i.test(req.url)) {
         return reply.code(404).send({ error: { code: 'not_found', message: 'Não encontrado.' } });
       }
       return reply.header('Cache-Control', 'no-cache').sendFile('index.html');
