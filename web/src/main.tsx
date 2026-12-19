@@ -8,8 +8,10 @@ import './components/InstallApp';
 import { temaInicial } from './theme';
 import { lockOnColdStart } from './lock';
 import { ApiError } from './api';
+import { autoUpdate } from './update';
 
 temaInicial();
+autoUpdate();
 
 const queryClient = new QueryClient({
   defaultOptions: {

@@ -16,6 +16,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      injectRegister: false, // registro feito em src/update.ts (atualiza sozinho)
       strategies: 'injectManifest',
       srcDir: 'src',
       filename: 'sw.ts',
