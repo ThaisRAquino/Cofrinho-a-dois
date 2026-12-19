@@ -132,3 +132,16 @@ export function localStorage(root: string): Storage {
     },
   };
 }
+
+/** Usa uma "pasta" de outro armazenamento como se fosse um armazenamento separado. */
+export function prefixedStorage(inner: Storage, prefix: string): Storage {
+  const p = (k: string) => prefix + k;
+  return {
+    put: (k, b, t) => inner.put(p(k), b, t),
+    get: (k) => inner.get(p(k)),
+    exists: (k) => inner.exists(p(k)),
+    delete: (k) => inner.delete(p(k)),
+    list: async (pre = '') => (await inner.list(p(pre))).map((k) => k.slice(prefix.length)),
+    signedUrl: (k, s) => inner.signedUrl(p(k), s),
+  };
+}

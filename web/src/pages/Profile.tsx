@@ -258,7 +258,8 @@ function DataSafety() {
         <>
           {d.backupError && <div className="alerta erro">Problema no bucket de backup. Erro: {d.backupError}.</div>}
           <p style={{ marginTop: 0 }}>
-            Backup automático todo dia depois das {d.hour}h.{' '}
+            Backup automático todo dia depois das {d.hour}h
+            {d.mode === 'mesmo-bucket' ? ' (guardado numa pasta separada do bucket de arquivos)' : ''}.{' '}
             {d.lastOk ? (
               <>
                 Último backup: <b>{fmtData(d.lastOk.finishedAt)}</b> ✅

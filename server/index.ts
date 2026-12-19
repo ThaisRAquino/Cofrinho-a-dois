@@ -4,7 +4,7 @@ import { createDb } from './db/client';
 import { runMigrations } from './db/migrate';
 import { buildApp } from './app';
 import { brevoMailer, memoryMailer } from './lib/email';
-import { mainStorage, backupStorage, missingBackupVars } from './storages';
+import { mainStorage, resolveBackupStorage, missingBackupVars } from './storages';
 import { startBackupScheduler } from './backup/scheduler';
 
 const env = loadEnv();
@@ -18,9 +18,10 @@ if (env.NODE_ENV === 'production' && !env.BREVO_API_KEY) {
 }
 
 const storage = mainStorage(env);
-const backups = backupStorage(env);
+const { backups, mode: backupMode } = await resolveBackupStorage(env, storage, (m) => console.warn('[backup] ' + m));
 const app = await buildApp({
   backups,
+  backupMode,
   env,
   db,
   storage,

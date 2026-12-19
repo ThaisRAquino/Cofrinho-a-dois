@@ -55,6 +55,7 @@ export async function backupRoutes(app: FastifyInstance) {
     return {
       files: { ok: !storageError && storageMissing.length === 0, missing: storageMissing, error: storageError },
       enabled: !!app.deps.backups,
+      mode: app.deps.backupMode,
       backupError,
       // Só os NOMES das variáveis vazias (nunca os valores), para ajudar a configurar.
       missing: app.deps.backups ? [] : missingBackupVars(env),

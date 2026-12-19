@@ -29,6 +29,7 @@ export interface AppDeps {
   hub?: RealtimeHub;
   /** Bucket de backup (null = backup desligado). */
   backups?: Storage | null;
+  backupMode?: string | null;
   /** Pasta com o app web já compilado (produção). */
   webDist?: string;
   logger?: boolean;
@@ -36,7 +37,7 @@ export interface AppDeps {
 
 declare module 'fastify' {
   interface FastifyInstance {
-    deps: Required<Omit<AppDeps, 'webDist' | 'logger' | 'backups'>> & { backups: Storage | null };
+    deps: Required<Omit<AppDeps, 'webDist' | 'logger' | 'backups' | 'backupMode'>> & { backups: Storage | null; backupMode: string | null };
   }
 }
 
@@ -57,6 +58,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     mailer: deps.mailer,
     hub: deps.hub ?? new RealtimeHub(),
     backups: deps.backups ?? null,
+    backupMode: deps.backupMode ?? null,
   });
 
   await app.register(cookie);

@@ -5,6 +5,7 @@ import type { Storage } from '../lib/storage';
 import { sendOnce, layout, type Mailer } from '../lib/email';
 import { spToday } from '../lib/time';
 import { dumpDatabase, verifyDump } from './pg';
+import { SHARED_BACKUP_PREFIX } from '../storages';
 
 export interface BackupDeps {
   databaseUrl: string;
@@ -39,6 +40,7 @@ export async function syncFiles(storage: Storage, backups: Storage): Promise<num
   const have = new Set(dst.map((k) => k.slice('files/'.length)));
   let copied = 0;
   for (const key of src) {
+    if (key.startsWith(SHARED_BACKUP_PREFIX)) continue; // o próprio backup, quando fica no mesmo bucket
     if (have.has(key)) continue;
     const buf = await storage.get(key);
     if (!buf) continue;

@@ -1,6 +1,9 @@
 import { join } from 'node:path';
 import type { Env } from './env';
-import { localStorage, s3Storage, type Storage } from './lib/storage';
+import { localStorage, prefixedStorage, s3Storage, type Storage } from './lib/storage';
+
+/** Pasta dentro do bucket de arquivos usada para o backup quando o bucket de backup não está acessível. */
+export const SHARED_BACKUP_PREFIX = 'copias-de-seguranca/';
 
 export function mainStorage(env: Env): Storage {
   if (env.STORAGE_BUCKET) {
@@ -41,4 +44,30 @@ export function backupStorage(env: Env): Storage | null {
   }
   if (env.NODE_ENV !== 'production') return localStorage(join(process.cwd(), '.data', 'backups'));
   return null;
+}
+
+export type BackupMode = 'separado' | 'mesmo-bucket' | 'local' | null;
+
+/**
+ * Escolhe onde guardar o backup: no bucket de backup, se estiver configurado e respondendo;
+ * senão, numa pasta separada dentro do bucket de arquivos (assim o backup nunca fica desligado
+ * por causa de configuração). O banco continua com cópia fora do Postgres de qualquer jeito.
+ */
+export async function resolveBackupStorage(
+  env: Env,
+  main: Storage,
+  log?: (msg: string) => void,
+): Promise<{ backups: Storage | null; mode: BackupMode }> {
+  const separate = backupStorage(env);
+  if (separate && env.NODE_ENV !== 'production') return { backups: separate, mode: 'local' };
+  if (separate) {
+    try {
+      await separate.list('db/');
+      return { backups: separate, mode: 'separado' };
+    } catch (e) {
+      log?.(`Bucket de backup não respondeu (${(e as any)?.Code ?? (e as any)?.name ?? 'erro'}); usando a pasta ${SHARED_BACKUP_PREFIX} do bucket de arquivos.`);
+    }
+  }
+  if (env.STORAGE_BUCKET) return { backups: prefixedStorage(main, SHARED_BACKUP_PREFIX), mode: 'mesmo-bucket' };
+  return { backups: null, mode: null };
 }
