@@ -313,8 +313,8 @@ function Detalhe({ b, mes, onClose, onEdit }: { b: BillItem; mes: string; onClos
             className="botao perigo"
             disabled={busy}
             onClick={async () => {
-              if (!confirm(`Excluir "${b.name}"? Ela some dos próximos meses, mas o histórico dos meses anteriores continua.`)) return;
-              await run(() => del(`/api/bills/${b.id}`), { ok: 'Conta excluída dos próximos meses.', keys: KEYS });
+              if (!confirm(`Excluir "${b.name}"? Ela sai deste mês e dos próximos. Os meses anteriores continuam no histórico.`)) return;
+              await run(() => del(`/api/bills/${b.id}`), { ok: 'Conta excluída.', keys: KEYS });
               onClose();
             }}
           >

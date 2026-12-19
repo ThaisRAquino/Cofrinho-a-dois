@@ -33,7 +33,8 @@ const billInput = z.object({
 export function activeIn(b: Bill, m: string) {
   if (monthDiff(b.startMonth, m) < 0) return false;
   if (b.endMonth && monthDiff(m, b.endMonth) < 0) return false;
-  if (b.archivedAt && monthDiff(spMonth(b.archivedAt), m) > 0) return false;
+  // Excluída: some do mês em que foi excluída em diante (meses anteriores ficam no histórico).
+  if (b.archivedAt && monthDiff(spMonth(b.archivedAt), m) >= 0) return false;
   return true;
 }
 
@@ -195,14 +196,17 @@ export async function billRoutes(app: FastifyInstance) {
     if (!u) throw conflict('stale', 'Essa conta foi alterada em outro aparelho. Atualizamos a tela com o mais recente.');
     // Meses ainda não pagos, deste mês em diante, acompanham o novo valor/vencimento.
     if (body.amountCents !== undefined || body.dueDay !== undefined) {
-      const open = await db.select().from(billMonths).where(and(eq(billMonths.billId, b.id), isNull(billMonths.paidAt)));
+      const open = await db.select().from(billMonths).where(eq(billMonths.billId, b.id));
       const cur = spMonth();
       for (const bm of open) {
         if (monthDiff(cur, bm.month) < 0) continue;
+        // Já paga: só acompanha se foi paga pelo valor cadastrado (correção de valor digitado errado).
+        if (bm.paidAt && (body.amountCents === undefined || bm.paidAmountCents !== bm.amountCents)) continue;
         await db
           .update(billMonths)
           .set({
             ...(body.amountCents !== undefined && { amountCents: u.amountCents }),
+            ...(bm.paidAt && body.amountCents !== undefined && { paidAmountCents: u.amountCents }),
             ...(body.dueDay !== undefined && { dueDate: dueDateIn(bm.month, u.dueDay) }),
             version: bm.version + 1,
             updatedAt: new Date(),
@@ -221,11 +225,14 @@ export async function billRoutes(app: FastifyInstance) {
     const b = await load(user, req.params.id);
     if (!b.archivedAt) {
       await db.update(bills).set({ archivedAt: new Date(), version: b.version + 1, updatedAt: new Date() }).where(eq(bills.id, b.id));
-      // Meses futuros ainda não pagos deixam de existir na lista.
+      // Some deste mês em diante (pagas ou não). Meses anteriores ficam no histórico.
       const cur = spMonth();
-      const future = await db.select().from(billMonths).where(and(eq(billMonths.billId, b.id), isNull(billMonths.paidAt)));
-      const ids = future.filter((bm) => monthDiff(cur, bm.month) > 0).map((bm) => bm.id);
-      if (ids.length) await db.delete(billMonths).where(inArray(billMonths.id, ids));
+      const rows = await db.select().from(billMonths).where(eq(billMonths.billId, b.id));
+      const ids = rows.filter((bm) => monthDiff(cur, bm.month) >= 0).map((bm) => bm.id);
+      if (ids.length) {
+        await db.update(attachments).set({ deletedAt: new Date() }).where(and(eq(attachments.kind, 'bill_month'), inArray(attachments.refId, ids), isNull(attachments.deletedAt)));
+        await db.delete(billMonths).where(inArray(billMonths.id, ids));
+      }
       await logActivity(db, user.coupleId, actorOf(req), 'bill.archived', 'bill', b.id, { name: b.name }, onlyFor(b));
       changed(user);
     }

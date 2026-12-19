@@ -91,15 +91,35 @@ describe('contas do mês', () => {
     expect((await a.patch(`/api/bills/${id}`, { amountCents: 1, version: 1 })).statusCode).toBe(409);
   });
 
-  it('excluir arquiva: sai dos próximos meses mas o mês pago continua no histórico', async () => {
+  it('excluir: sai deste mês (mesmo paga), dos próximos e do painel; meses anteriores ficam; restaurar traz de volta', async () => {
     const { a } = await createCouple(ctx);
     const cur = spMonth();
-    const id = (await a.post('/api/bills', { name: 'Streaming', amountCents: 3990, dueDay: 1, startMonth: cur })).json().id;
+    const prev = addMonths(cur, -1);
+    const id = (await a.post('/api/bills', { name: 'Streaming', amountCents: 3990, dueDay: 1, startMonth: prev })).json().id;
+    await a.post(`/api/bills/${id}/months/${prev}/pay`);
     await a.post(`/api/bills/${id}/months/${cur}/pay`);
     await a.get(`/api/bills?month=${addMonths(cur, 1)}`);
     await a.del(`/api/bills/${id}`);
-    expect((await a.get(`/api/bills?month=${cur}`)).json().items).toHaveLength(1);
+    const now = (await a.get(`/api/bills?month=${cur}`)).json();
+    expect(now.items).toHaveLength(0);
+    expect(now.totals.totalCents).toBe(0);
+    expect(now.archived).toHaveLength(1);
+    expect((await a.get(`/api/dashboard?month=${cur}`)).json().outCents).toBe(0);
     expect((await a.get(`/api/bills?month=${addMonths(cur, 1)}`)).json().items).toHaveLength(0);
+    expect((await a.get(`/api/bills?month=${prev}`)).json().items).toHaveLength(1);
+    await a.post(`/api/bills/${id}/restore`);
+    expect((await a.get(`/api/bills?month=${cur}`)).json().items).toHaveLength(1);
+  });
+
+  it('corrigir o valor de conta já paga atualiza o mês atual (valor e valor pago)', async () => {
+    const { a } = await createCouple(ctx);
+    const cur = spMonth();
+    const id = (await a.post('/api/bills', { name: 'Spotify', amountCents: 1700, dueDay: 20, startMonth: cur })).json().id;
+    await a.post(`/api/bills/${id}/months/${cur}/pay`);
+    await a.patch(`/api/bills/${id}`, { amountCents: 1400, version: 1 });
+    const r = (await a.get(`/api/bills?month=${cur}`)).json();
+    expect(r.items[0].month).toMatchObject({ amountCents: 1400, paidAmountCents: 1400, status: 'paga' });
+    expect(r.totals).toMatchObject({ totalCents: 1400, paidCents: 1400 });
   });
 
   it('valida os campos', async () => {
