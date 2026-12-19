@@ -32,18 +32,22 @@ self.addEventListener('push', (event) => {
   );
 });
 
-// Tocar na notificação abre o app na página certa (ou traz para frente se já estiver aberto).
+// Tocar na notificação abre o app na página do aviso (ou traz o app para frente se já estiver aberto).
+// O app pede a digital/senha antes de mostrar qualquer dado.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const url = new URL((event.notification.data?.url as string) ?? '/', self.location.origin).href;
   event.waitUntil(
     (async () => {
       const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-      for (const c of all) {
-        if (new URL(c.url).origin === self.location.origin) {
-          await c.focus();
-          if ('navigate' in c) await (c as WindowClient).navigate(url);
+      const app = all.find((c) => new URL(c.url).origin === self.location.origin);
+      if (app) {
+        try {
+          const focused = await app.focus();
+          await (focused ?? app).navigate(url);
           return;
+        } catch {
+          /* se não der para levar a janela aberta até a página, abre uma nova */
         }
       }
       await self.clients.openWindow(url);
