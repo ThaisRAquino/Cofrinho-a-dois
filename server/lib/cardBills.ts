@@ -4,7 +4,7 @@ import type { Db } from '../db/client';
 import { parcelIn } from './finance';
 import { isLinked } from './links';
 import { spMonth } from './time';
-import { chargeIn } from '../routes/subscriptions';
+import { subsByInvoice } from './subInvoice';
 
 type Bill = typeof bills.$inferSelect;
 type BillMonth = typeof billMonths.$inferSelect;
@@ -36,10 +36,8 @@ export async function launchedByCard(db: Db, cardIds: string[], month: string) {
           ),
         )
     : [];
-  for (const s of subs) {
-    const c = chargeIn(s, month, ov);
-    if (c && s.cardId) out.set(s.cardId, (out.get(s.cardId) ?? 0) + c.amountCents);
-  }
+  const cs = await db.select().from(cards).where(inArray(cards.id, cardIds));
+  for (const c of subsByInvoice(subs, ov, cs, month, month)) out.set(c.cardId, (out.get(c.cardId) ?? 0) + c.amountCents);
   return out;
 }
 

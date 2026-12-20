@@ -8,8 +8,9 @@ import { MONTH_RE, addMonths, monthDiff, spMonth } from '../lib/time';
 import { visibleBills } from './bills';
 import { visibleCards, visiblePurchases } from './cards';
 import { monthRange } from './expenses';
-import { chargesBetween, visibleSubscriptions } from './subscriptions';
+import { visibleSubscriptions } from './subscriptions';
 import { canSee } from '../lib/items';
+import { subsByInvoice } from '../lib/subInvoice';
 import { isLinked } from '../lib/links';
 
 /**
@@ -52,9 +53,7 @@ async function invoiceByCard(db: Db, user: SessionUser, month: string) {
   }
   const { subs, overrides } = await visibleSubscriptions(db, user);
   const [from, to] = monthRange(month);
-  for (const c of chargesBetween(subs, overrides, from, to)) {
-    if (c.sub.paymentMethod === 'credito' && c.sub.cardId) out.set(c.sub.cardId, (out.get(c.sub.cardId) ?? 0) + c.amountCents);
-  }
+  for (const c of subsByInvoice(subs, overrides, cards, month, month)) out.set(c.cardId, (out.get(c.cardId) ?? 0) + c.amountCents);
   return { cards, out };
 }
 

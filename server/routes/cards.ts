@@ -15,7 +15,8 @@ import { AppError, badRequest, conflict, notFound } from '../errors';
 import { logActivity } from '../lib/activity';
 import { assertOwner, assertVisible, canSee, CATEGORIAS, onlyFor, patchOf } from '../lib/items';
 import { forecast } from '../lib/forecast';
-import { chargesBetween, visibleSubscriptions } from './subscriptions';
+import { visibleSubscriptions } from './subscriptions';
+import { subsByInvoice } from '../lib/subInvoice';
 import { effectiveLastMonth, purchaseMonthFor, parcelIn, purchaseProgress } from '../lib/finance';
 import { addMonths, DATE_RE, dueDateIn, MONTH_RE, monthDiff, spMonth, spToday } from '../lib/time';
 
@@ -621,7 +622,7 @@ export async function cardRoutes(app: FastifyInstance) {
     const { cards: list, purchases: ps } = await visiblePurchases(db, user);
     const from = q.month ?? spMonth();
     const { subs, overrides } = await visibleSubscriptions(db, user);
-    const subCh = chargesBetween(subs.filter((x) => x.paymentMethod === 'credito'), overrides, `${from}-01`, `${addMonths(from, q.months - 1)}-31`).map((c) => ({ cardId: c.sub.cardId, month: c.month, amountCents: c.amountCents }));
+    const subCh = subsByInvoice(subs, overrides, list, from, addMonths(from, q.months - 1)).map((c) => ({ cardId: c.cardId, month: c.invoiceMonth, amountCents: c.amountCents }));
     return { months: forecast(list.filter((x) => !x.archivedAt), ps, from, q.months, subCh) };
   });
 

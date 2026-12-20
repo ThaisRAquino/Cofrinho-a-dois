@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireUser, type SessionUser } from '../auth/sessions';
 import type { Db } from '../db/client';
 import { forecast } from '../lib/forecast';
+import { subsByInvoice } from '../lib/subInvoice';
 import { parcelIn } from '../lib/finance';
 import { and, inArray, isNull } from 'drizzle-orm';
 import { expenses as expensesTable } from '../db/schema';
@@ -208,12 +209,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
     const vsPrevious = { month: prev.month, totalCents: prev.totalCents, diffCents, diffPct: prev.totalCents ? Math.round((diffCents / prev.totalCents) * 1000) / 10 : null };
     // Previsão das faturas nos próximos 12 meses (parcelas × à vista no crédito)
     const { subs: allSubs, overrides: subOv } = await visibleSubscriptions(db, user);
-    const subForecast = chargesBetween(
-      allSubs.filter((x) => x.paymentMethod === 'credito'),
-      subOv,
-      `${m}-01`,
-      `${addMonths(m, 11)}-31`,
-    ).map((c) => ({ cardId: c.sub.cardId, month: c.month, amountCents: c.amountCents }));
+    const subForecast = subsByInvoice(allSubs, subOv, cards, m, addMonths(m, 11)).map((c) => ({ cardId: c.cardId, month: c.invoiceMonth, amountCents: c.amountCents }));
     const forecastMonths = forecast(
       cards.filter((c) => !c.archivedAt),
       purchases,
@@ -230,7 +226,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
         ? (await db.select({ pid: expensesTable.purchaseId }).from(expensesTable).where(and(inArray(expensesTable.purchaseId, purchases.map((p) => p.id)), isNull(expensesTable.deletedAt)))).map((x) => x.pid)
         : [],
     );
-    const nextSubs = chargesBetween(allSubs.filter((x) => x.paymentMethod === 'credito'), subOv, `${nextM}-01`, `${nextM}-31`);
+    const nextSubs = subsByInvoice(allSubs, subOv, cards, nextM, nextM);
     const itemsOf = (cardId: string) => {
       const list: { kind: 'parcela' | 'compra' | 'assinatura'; id: string; description: string; number: number | null; of: number | null; amountCents: number; source: 'Parcelas' | 'Gastos' | 'Assinaturas'; duplicate: boolean }[] = [];
       for (const p of purchases.filter((x) => x.cardId === cardId)) {

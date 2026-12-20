@@ -355,6 +355,22 @@ describe('balanço do mês e previsão de parcelas', () => {
     expect(c.checks.find((x: any) => !x.ok).title).toBe('Nada lançado em dobro na fatura atual');
   });
 
+  it('assinatura no crédito entra na fatura em que a cobrança cai, não conta em dobro com a compra do mês', async () => {
+    const { a } = await createCouple(ctx);
+    const N = addMonths(M, 1);
+    const card = (await a.post('/api/cards', { name: 'Roxo', closingDay: 6, dueDay: 13 })).json().id;
+    // cobrança de dezembro (dia 12, depois do fechamento) já lançada como gasto: fatura de janeiro
+    await a.post('/api/expenses', { description: 'Assinatura IA', amountCents: 11440, paymentMethod: 'credito', cardId: card, category: 'assinaturas', date: `${M}-12` });
+    // a mesma assinatura cadastrada a partir de janeiro: cobrança de 12/jan cai na fatura de fevereiro
+    await a.post('/api/subscriptions', { name: 'Assinatura IA', amountCents: 11440, chargeDay: 12, cardId: card, startMonth: N });
+    const d = (await a.get(`/api/dashboard?month=${M}`)).json();
+    expect(d.credit.nextMonthCents).toBe(11440);
+    expect(d.credit.cards[0].nextMonth.items).toHaveLength(1);
+    expect(d.forecast[2].assinaturasCents).toBe(11440);
+    const c = (await a.get(`/api/check?month=${M}`)).json();
+    expect(c.checks.filter((x: any) => !x.ok)).toEqual([]);
+  });
+
   it('previsão 12 meses por cartão, o que termina em cada mês e recalcula ao adiantar/quitar', async () => {
     const { a } = await createCouple(ctx);
     const tv = (await a.post('/api/parcelados', { kind: 'cartao', description: 'TV', cardName: 'Nubank', installmentCents: 10000, installments: 3 })).json();

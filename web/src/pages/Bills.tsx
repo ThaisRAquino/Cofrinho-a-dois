@@ -76,7 +76,7 @@ interface BillsResponse {
   archived: { id: string; name: string }[];
 }
 
-const KEYS = [['bills'], ['purchases'], ['cards']];
+const KEYS = [['bills'], ['purchases'], ['cards'], ['dashboard'], ['check']];
 
 type PagoResp = { ok: boolean; parcelas?: { description: string; number: number; of: number; next: number | null }[] };
 /** Mensagem depois de pagar: se a conta baixou parcelas, diz qual foi e qual é a próxima. */
