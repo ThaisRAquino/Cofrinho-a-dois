@@ -410,6 +410,9 @@ describe('balanço do mês e previsão de parcelas', () => {
     const bulk = await a.post('/api/incomes/owner', { ids: [x1, x2], owner: 'parceiro' });
     expect(bulk.json()).toMatchObject({ changed: 2 });
     expect((await b.get(`/api/incomes?month=${M}`)).json().totals.byPerson[meB]).toBe(251300);
+    // gasto fora do crédito também aceita owner (assistente)
+    const g = (await a.post('/api/expenses', { description: 'Feira dele', amountCents: 700, paymentMethod: 'pix', owner: 'parceiro' })).json();
+    expect((await b.get(`/api/expenses?month=${M}`)).json().items.find((x: any) => x.id === g.id)).toMatchObject({ ownerId: meB, shared: true });
     // não dá para passar entradas que não são suas
     expect((await a.post('/api/incomes/owner', { ids: [x1], owner: 'eu' })).statusCode).toBe(403);
   });

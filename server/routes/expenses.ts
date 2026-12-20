@@ -10,6 +10,7 @@ import { badRequest, conflict, notFound } from '../errors';
 import { logActivity } from '../lib/activity';
 import { assertOwner, assertVisible, canSee, CATEGORIAS, FORMAS_PAGAMENTO, onlyFor } from '../lib/items';
 import { purchaseMonthFor } from '../lib/finance';
+import { resolveOwner } from '../lib/assistantInput';
 import { DATE_RE, lastDayOfMonth, MONTH_RE, spMonth, spToday } from '../lib/time';
 
 type Expense = typeof expenses.$inferSelect;
@@ -26,6 +27,8 @@ const expenseInput = z.object({
   installments: z.number().int().min(1).max(72, 'No máximo 72 parcelas.').default(1),
   shared: z.boolean().default(false),
   notes: z.string().trim().max(300).nullable().optional(),
+  /** Assistente: de quem é o gasto ("eu", "parceiro" ou "casal"). No crédito, segue o cartão. */
+  owner: z.enum(['eu', 'parceiro', 'casal']).optional(),
 });
 
 /** Gastos que a pessoa vê, num intervalo de datas. */
@@ -167,11 +170,13 @@ export async function expenseRoutes(app: FastifyInstance) {
     } else if (b.installments > 1) {
       throw badRequest('Parcelas só no cartão de crédito.');
     }
+    let ownerId = user.id;
+    if (b.owner && b.paymentMethod !== 'credito') ({ ownerId, shared } = await resolveOwner(db, user, b.owner, shared));
     const [e] = await db
       .insert(expenses)
       .values({
         coupleId: user.coupleId,
-        ownerId: user.id,
+        ownerId,
         actorKind: req.apiKeyId ? 'assistant' : 'user',
         description: b.description,
         amountCents: b.amountCents,

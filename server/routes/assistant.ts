@@ -41,7 +41,7 @@ export async function assistantRoutes(app: FastifyInstance) {
         'Metas: GET /api/goals, POST /api/goals, PATCH /api/goals/:id, marcar quadradinho POST /api/goals/:id/marks, comentar POST /api/goals/:id/comments',
         'Lembretes: GET/POST /api/reminders',
       ],
-      owner: 'Em contas e cartões: "eu" (só você), "casal" (os dois) ou "parceiro" (da outra pessoa, sempre visível aos dois).',
+      owner: 'Em contas, cartões, entradas e gastos: "eu" (só você), "casal" (os dois) ou "parceiro" (da outra pessoa, sempre visível aos dois).',
       cannotDo: [
         'Apagar qualquer coisa',
         'Mudar senha, login, perfil, chaves, backup ou configurações',

@@ -84,7 +84,7 @@ O sistema calcula total, última fatura e quanto falta (`lastMonth`, `monthsLeft
 ```json
 {"description":"Mercado","amountCents":35090,"date":"2026-12-19","paymentMethod":"pix","category":"mercado","shared":true}
 ```
-No crédito: `"paymentMethod":"credito","cardId":"<id>","installments":3` (entra só pela fatura, nunca em dobro).
+No crédito: `"paymentMethod":"credito","cardId":"<id>","installments":3` (entra só pela fatura, nunca em dobro). De quem é (fora do crédito): `"owner":"eu"` (padrão), `"parceiro"` ou `"casal"`; no crédito segue o cartão.
 
 **Entrada** `POST /api/incomes` → `{"description":"Salário","amountCents":400000,"date":"2026-12-05","recurring":true,"shared":true}` — de quem é: `"owner":"eu"` (padrão), `"parceiro"` (conta no total dele e fica visível para os dois) ou `"casal"`. Para corrigir o dono de entradas já lançadas: `POST /api/incomes/owner` com `{"ids":[...],"owner":"parceiro"}` (ou `PATCH /api/incomes/{id}` com `"owner":"parceiro"`).
 
