@@ -371,6 +371,21 @@ describe('balanço do mês e previsão de parcelas', () => {
     expect(c.checks.filter((x: any) => !x.ok)).toEqual([]);
   });
 
+  it('entradas: os dois veem o total de cada um, mas a lista "só eu" fica só para quem lançou', async () => {
+    const { a, b } = await createCouple(ctx);
+    await a.post('/api/incomes', { description: 'Salário A', amountCents: 300000 });
+    await b.post('/api/incomes', { description: 'Salário B', amountCents: 200000 });
+    await b.post('/api/incomes', { description: 'Extra B', amountCents: 5000, shared: true });
+    const ra = (await a.get(`/api/incomes?month=${M}`)).json();
+    expect(ra.items.map((i: any) => i.description)).toEqual(expect.arrayContaining(['Salário A', 'Extra B']));
+    expect(ra.items).toHaveLength(2);
+    expect(ra.totals).toMatchObject({ totalCents: 505000, hiddenCents: 200000 });
+    expect(Object.values(ra.totals.byPerson).sort()).toEqual([205000, 300000]);
+    const d = (await a.get(`/api/dashboard?month=${M}`)).json();
+    expect(d.incomeCents).toBe(505000);
+    expect((await b.get(`/api/incomes?month=${M}`)).json().totals.totalCents).toBe(505000);
+  });
+
   it('previsão 12 meses por cartão, o que termina em cada mês e recalcula ao adiantar/quitar', async () => {
     const { a } = await createCouple(ctx);
     const tv = (await a.post('/api/parcelados', { kind: 'cartao', description: 'TV', cardName: 'Nubank', installmentCents: 10000, installments: 3 })).json();

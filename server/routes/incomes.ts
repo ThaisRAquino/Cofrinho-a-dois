@@ -55,6 +55,25 @@ export async function visibleIncomes(db: Db, user: SessionUser, month: string) {
     .where(and(eq(incomes.coupleId, user.coupleId), eq(incomes.month, month), isNull(incomes.deletedAt), or(eq(incomes.ownerId, user.id), eq(incomes.shared, true))));
 }
 
+/**
+ * Totais de entradas do casal no mês, por pessoa: conta também as "só eu" do outro,
+ * mas só o valor somado (a lista de cada entrada continua escondida).
+ */
+export async function coupleIncomeTotals(db: Db, user: SessionUser, month: string) {
+  await ensureIncomeMonth(db, user.coupleId, month);
+  const rows = await db
+    .select()
+    .from(incomes)
+    .where(and(eq(incomes.coupleId, user.coupleId), eq(incomes.month, month), isNull(incomes.deletedAt)));
+  const byPerson: Record<string, number> = {};
+  let hiddenCents = 0;
+  for (const i of rows) {
+    byPerson[i.ownerId] = (byPerson[i.ownerId] ?? 0) + i.amountCents;
+    if (!i.shared && i.ownerId !== user.id) hiddenCents += i.amountCents;
+  }
+  return { totalCents: rows.reduce((s, i) => s + i.amountCents, 0), byPerson, hiddenCents };
+}
+
 const incomeInput = z.object({
   description: z.string().trim().min(1, 'Descreva a entrada (ex.: salário).').max(60, 'Até 60 letras.'),
   amountCents: cents,
@@ -82,9 +101,8 @@ export async function incomeRoutes(app: FastifyInstance) {
     const items = rows
       .sort((a, b) => a.date.localeCompare(b.date))
       .map((i) => ({ id: i.id, description: i.description, amountCents: i.amountCents, date: i.date, recurring: i.recurring, shared: i.shared, ownerId: i.ownerId, version: i.version }));
-    const byPerson: Record<string, number> = {};
-    for (const i of items) byPerson[i.ownerId] = (byPerson[i.ownerId] ?? 0) + i.amountCents;
-    return { month: m, items, totals: { totalCents: items.reduce((s, i) => s + i.amountCents, 0), byPerson } };
+    const t = await coupleIncomeTotals(db, user, m);
+    return { month: m, items, totals: { totalCents: t.totalCents, byPerson: t.byPerson, hiddenCents: t.hiddenCents, visibleCents: items.reduce((s, i) => s + i.amountCents, 0) } };
   });
 
   app.post('/api/incomes', async (req, reply) => {

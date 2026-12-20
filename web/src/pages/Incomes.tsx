@@ -21,7 +21,7 @@ const KEYS = [['incomes']];
 export function Incomes() {
   const me = useMe().data!;
   const [mes, setMes] = useMes();
-  const q = useQuery({ queryKey: ['incomes', mes], queryFn: () => get<{ items: Income[]; totals: { totalCents: number; byPerson: Record<string, number> } }>(`/api/incomes?month=${mes}`) });
+  const q = useQuery({ queryKey: ['incomes', mes], queryFn: () => get<{ items: Income[]; totals: { totalCents: number; byPerson: Record<string, number>; hiddenCents: number } }>(`/api/incomes?month=${mes}`) });
   const [form, setForm] = useState<Income | 'nova' | null>(null);
   return (
     <>
@@ -44,7 +44,12 @@ export function Incomes() {
                 </div>
               ))}
           </div>
-          {me.partner && <p className="dica-suave">Entradas marcadas como "só eu" aparecem só para quem lançou.</p>}
+          {me.partner && (
+            <p className="dica-suave">
+              Os totais somam as entradas dos dois. As marcadas como "só eu" entram só no total: a lista mostra apenas para quem lançou
+              {q.data.totals.hiddenCents > 0 && ` (${brl(q.data.totals.hiddenCents)} de ${me.partner.displayName} estão nessa situação)`}.
+            </p>
+          )}
           {q.data.items.length === 0 && <Vazio icone="💰">Nenhuma entrada em {nomeMes(mes)}. Lance o salário e marque "repete todo mês" para ele aparecer sozinho nos próximos meses.</Vazio>}
           <ul className="itens">
             {q.data.items.map((i) => {

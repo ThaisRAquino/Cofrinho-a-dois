@@ -14,7 +14,7 @@ import { ensureMonths, statusOf, visibleBills } from './bills';
 import { invoicesFor, paidInvoiceSet, purchaseView, visiblePurchases } from './cards';
 import { isLinked } from '../lib/links';
 import { monthRange, visibleExpenses } from './expenses';
-import { visibleIncomes } from './incomes';
+import { coupleIncomeTotals } from './incomes';
 import { goalSummaries, visibleGoals } from './goals';
 
 /** Mensagem do mês: direta, de acompanhamento financeiro. */
@@ -165,10 +165,10 @@ export async function dashboardRoutes(app: FastifyInstance) {
       .map((e) => ({ id: e.id, description: e.description, amountCents: e.amountCents, date: e.date, category: e.category, paymentMethod: e.paymentMethod }));
 
     // Entradas
-    const incs = await visibleIncomes(db, user, m);
-    const incomeCents = incs.reduce((s, i) => s + i.amountCents, 0);
-    const incomeByPerson: Record<string, number> = {};
-    for (const i of incs) incomeByPerson[i.ownerId] = (incomeByPerson[i.ownerId] ?? 0) + i.amountCents;
+    // Entradas do casal: o total de cada um entra, inclusive as "só eu" (só o valor somado).
+    const incT = await coupleIncomeTotals(db, user, m);
+    const incomeCents = incT.totalCents;
+    const incomeByPerson = incT.byPerson;
 
     // Parcelas que terminam este mês ou no próximo
     const endingSoon = purchases
