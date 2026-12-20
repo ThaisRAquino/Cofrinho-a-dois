@@ -2,11 +2,12 @@ import type { FastifyInstance } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
-import { incomes } from '../db/schema';
+import { incomes, users } from '../db/schema';
 import type { Db } from '../db/client';
 import { requireUser, type SessionUser } from '../auth/sessions';
 import { actorOf } from '../auth/apiKeys';
-import { conflict, notFound } from '../errors';
+import { badRequest, conflict, notFound } from '../errors';
+import { resolveOwner } from '../lib/assistantInput';
 import { logActivity } from '../lib/activity';
 import { assertOwner, assertVisible, onlyFor } from '../lib/items';
 import { addMonths, DATE_RE, dueDateIn, MONTH_RE, monthDiff, spMonth, spToday } from '../lib/time';
@@ -80,7 +81,19 @@ const incomeInput = z.object({
   date: z.string().regex(DATE_RE, 'Data inválida.').optional(),
   recurring: z.boolean().default(false),
   shared: z.boolean().default(false),
+  /** De quem é a entrada: id de alguém do casal (app) ou "eu"/"parceiro"/"casal" (assistente). */
+  ownerId: z.uuid().optional(),
+  owner: z.enum(['eu', 'parceiro', 'casal']).optional(),
 });
+
+/** Dono escolhido precisa ser do casal. Entrada lançada no nome do outro fica visível para os dois. */
+async function ownerFor(db: Db, user: SessionUser, ownerId: string | undefined, owner: string | undefined, shared: boolean) {
+  if (owner) return resolveOwner(db, user, owner, shared);
+  if (!ownerId || ownerId === user.id) return { ownerId: user.id, shared };
+  const [u] = await db.select({ id: users.id }).from(users).where(and(eq(users.id, ownerId), eq(users.coupleId, user.coupleId)));
+  if (!u) throw badRequest('ownerId: essa pessoa não é do casal.');
+  return { ownerId: u.id, shared: true };
+}
 
 export async function incomeRoutes(app: FastifyInstance) {
   const { db, hub } = app.deps;
@@ -109,9 +122,10 @@ export async function incomeRoutes(app: FastifyInstance) {
     const user = requireUser(req);
     const b = incomeInput.parse(req.body);
     const date = b.date ?? spToday();
+    const who = await ownerFor(db, user, b.ownerId, b.owner, b.shared);
     const [i] = await db
       .insert(incomes)
-      .values({ coupleId: user.coupleId, ownerId: user.id, seriesId: randomUUID(), description: b.description, amountCents: b.amountCents, date, month: date.slice(0, 7), recurring: b.recurring, shared: b.shared })
+      .values({ coupleId: user.coupleId, ownerId: who.ownerId, seriesId: randomUUID(), description: b.description, amountCents: b.amountCents, date, month: date.slice(0, 7), recurring: b.recurring, shared: who.shared })
       .returning();
     await logActivity(db, user.coupleId, actorOf(req), 'income.created', 'income', i.id, { name: i.description, amountCents: i.amountCents }, onlyFor(i));
     changed(user);
@@ -129,10 +143,17 @@ export async function incomeRoutes(app: FastifyInstance) {
         date: z.string().regex(DATE_RE).optional(),
         recurring: z.boolean().optional(),
         shared: z.boolean().optional(),
+        ownerId: z.uuid().optional(),
         version: z.number().int(),
       })
       .parse(req.body);
     if (b.shared !== undefined && b.shared !== i.shared) assertOwner(i, user);
+    let newOwner: { ownerId: string; shared: boolean } | null = null;
+    if (b.ownerId !== undefined && b.ownerId !== i.ownerId) {
+      // Trocar de quem é: só a pessoa dona da entrada pode passar para o outro.
+      assertOwner(i, user);
+      newOwner = await ownerFor(db, user, b.ownerId, undefined, b.shared ?? i.shared);
+    }
     const [u] = await db
       .update(incomes)
       .set({
@@ -141,12 +162,18 @@ export async function incomeRoutes(app: FastifyInstance) {
         ...(b.date !== undefined && { date: `${i.month}-${b.date.slice(8, 10)}` }),
         ...(b.recurring !== undefined && { recurring: b.recurring }),
         ...(b.shared !== undefined && { shared: b.shared }),
+        ...(newOwner && { ownerId: newOwner.ownerId, shared: newOwner.shared }),
         version: b.version + 1,
         updatedAt: new Date(),
       })
       .where(and(eq(incomes.id, i.id), eq(incomes.version, b.version)))
       .returning();
     if (!u) throw conflict('stale', 'Essa entrada foi alterada em outro aparelho. Atualizamos a tela.');
+    // Trocou de quem é: os próximos meses da mesma série já criados acompanham.
+    if (newOwner) {
+      const later = (await db.select().from(incomes).where(and(eq(incomes.seriesId, i.seriesId), isNull(incomes.deletedAt)))).filter((f) => monthDiff(i.month, f.month) > 0);
+      if (later.length) await db.update(incomes).set({ ownerId: newOwner.ownerId, shared: newOwner.shared, updatedAt: new Date() }).where(inArray(incomes.id, later.map((f) => f.id)));
+    }
     // Desligou a repetição: remove cópias futuras já criadas automaticamente (ainda não mexidas).
     if (b.recurring === false) {
       const future = await db.select().from(incomes).where(and(eq(incomes.seriesId, i.seriesId), isNull(incomes.deletedAt)));

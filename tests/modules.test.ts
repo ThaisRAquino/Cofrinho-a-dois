@@ -386,6 +386,26 @@ describe('balanço do mês e previsão de parcelas', () => {
     expect((await b.get(`/api/incomes?month=${M}`)).json().totals.totalCents).toBe(505000);
   });
 
+  it('entrada lançada no nome do outro conta para ele, inclusive nos próximos meses; só o dono troca', async () => {
+    const { a, b, userA, userB } = await createCouple(ctx);
+    const meB = userB.id;
+    const meA = userA.id;
+    const r = (await a.post('/api/incomes', { description: 'Salário dele', amountCents: 250000, recurring: true })).json();
+    let i = (await a.get(`/api/incomes?month=${M}`)).json().items.find((x: any) => x.id === r.id);
+    await a.patch(`/api/incomes/${r.id}`, { ownerId: meB, version: i.version });
+    const t = (await a.get(`/api/incomes?month=${M}`)).json();
+    expect(t.totals.byPerson[meB]).toBe(250000);
+    expect(t.items.find((x: any) => x.id === r.id)).toMatchObject({ ownerId: meB, shared: true });
+    expect((await a.get(`/api/dashboard?month=${M}`)).json().incomeByPerson[meB]).toBe(250000);
+    // ele vê e é dono; ela não consegue tomar de volta
+    i = (await b.get(`/api/incomes?month=${M}`)).json().items.find((x: any) => x.id === r.id);
+    expect(i.ownerId).toBe(meB);
+    expect((await a.patch(`/api/incomes/${r.id}`, { ownerId: meA, version: i.version })).statusCode).toBe(403);
+    // lançar direto no nome do outro
+    await a.post('/api/incomes', { description: 'Extra dele', amountCents: 1000, ownerId: meB });
+    expect((await b.get(`/api/incomes?month=${M}`)).json().totals.byPerson[meB]).toBe(251000);
+  });
+
   it('previsão 12 meses por cartão, o que termina em cada mês e recalcula ao adiantar/quitar', async () => {
     const { a } = await createCouple(ctx);
     const tv = (await a.post('/api/parcelados', { kind: 'cartao', description: 'TV', cardName: 'Nubank', installmentCents: 10000, installments: 3 })).json();

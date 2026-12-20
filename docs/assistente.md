@@ -86,7 +86,7 @@ O sistema calcula total, última fatura e quanto falta (`lastMonth`, `monthsLeft
 ```
 No crédito: `"paymentMethod":"credito","cardId":"<id>","installments":3` (entra só pela fatura, nunca em dobro).
 
-**Entrada** `POST /api/incomes` → `{"description":"Salário","amountCents":400000,"date":"2026-12-05","recurring":true,"shared":true}`
+**Entrada** `POST /api/incomes` → `{"description":"Salário","amountCents":400000,"date":"2026-12-05","recurring":true,"shared":true}` — de quem é: `"owner":"eu"` (padrão), `"parceiro"` (conta no total dele e fica visível para os dois) ou `"casal"`.
 
 **Meta** `POST /api/goals` → `{"name":"Viagem","targetCents":300000,"squares":30,"mode":"igual","shared":true}`
 **Lembrete** `POST /api/reminders` → `{"title":"Guardar dinheiro","days":[5,20],"hour":9,"shared":true}`

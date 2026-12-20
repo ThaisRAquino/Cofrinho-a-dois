@@ -4,7 +4,7 @@ import { del, get, patch, post } from '../api';
 import { useMe } from '../hooks';
 import { Loading } from '../components/Layout';
 import { AbasDinheiro } from './Expenses';
-import { brl, Cabecalho, Campo, diaMes, Dono, Erro, Folha, hojeSP, Interruptor, MoneyInput, nomeMes, pessoa, QuemVe, SeletorMes, useAcao, useMes, Vazio } from '../ui';
+import { brl, Cabecalho, Campo, diaMes, Dono, Erro, Escolha, Folha, hojeSP, Interruptor, MoneyInput, nomeMes, pessoa, QuemVe, SeletorMes, useAcao, useMes, Vazio } from '../ui';
 
 interface Income {
   id: string;
@@ -98,12 +98,14 @@ function FormEntrada({ i, mes, onClose }: { i: Income | null; mes: string; onClo
   const [repete, setRepete] = useState(i?.recurring ?? true);
   const [shared, setShared] = useState(i?.shared ?? true);
   const dono = !i || i.ownerId === me.user.id;
+  const [deQuem, setDeQuem] = useState(i?.ownerId ?? me.user.id);
+  const doOutro = deQuem !== me.user.id;
 
   async function salvar(e: React.FormEvent) {
     e.preventDefault();
     if (!desc.trim()) return setErro('Descreva a entrada.');
     if (!valor) return setErro('Informe o valor.');
-    const body = { description: desc, amountCents: valor, date: data, recurring: repete, shared };
+    const body = { description: desc, amountCents: valor, date: data, recurring: repete, shared: doOutro ? true : shared, ...(dono && { ownerId: deQuem }) };
     const ok = i
       ? await run(() => patch(`/api/incomes/${i.id}`, { ...body, version: i.version }), { ok: 'Entrada atualizada.', keys: KEYS })
       : await run(() => post('/api/incomes', body), { ok: 'Entrada lançada.', keys: KEYS });
@@ -128,7 +130,20 @@ function FormEntrada({ i, mes, onClose }: { i: Income | null; mes: string; onClo
           Repete todo mês (ex.: salário)
         </Interruptor>
         {i && <p className="dica-suave">A alteração vale só para {nomeMes(mes)}. {i.recurring && 'Desligar a repetição remove os próximos meses.'}</p>}
-        <QuemVe me={me} shared={shared} onChange={setShared} disabled={!dono} />
+        {me.partner && dono && (
+          <Campo id="eq" label="De quem é esta entrada?" dica={doOutro ? `Conta no total de ${me.partner.displayName} e fica visível para os dois.` : undefined}>
+            <Escolha
+              label="De quem é esta entrada"
+              value={deQuem}
+              onChange={setDeQuem}
+              options={[
+                [me.user.id, `${me.user.displayName} (eu)`],
+                [me.partner.id, me.partner.displayName],
+              ]}
+            />
+          </Campo>
+        )}
+        {!doOutro && <QuemVe me={me} shared={shared} onChange={setShared} disabled={!dono} />}
         <Erro msg={erro} />
         <button type="submit" className="botao" disabled={busy}>
           {busy ? 'Salvando...' : i ? 'Salvar' : 'Lançar entrada'}
