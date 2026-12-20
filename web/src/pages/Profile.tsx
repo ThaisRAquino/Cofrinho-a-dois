@@ -622,6 +622,10 @@ export function Profile() {
           <span aria-hidden>⏰</span>
           <b>Lembretes programados</b>
         </Link>
+        <Link className="atalho" to="/conferir">
+          <span aria-hidden>🤖</span>
+          <b>Conferir cálculos</b>
+        </Link>
         <Link className="atalho" to="/entradas">
           <span aria-hidden>💰</span>
           <b>Entradas de dinheiro</b>

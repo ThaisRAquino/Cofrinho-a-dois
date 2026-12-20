@@ -292,6 +292,30 @@ describe('balanço do mês e previsão de parcelas', () => {
     expect(cb.cards.map((k: any) => k.cardName)).toEqual(['Santander']);
   });
 
+  it('conferidor refaz as contas e confirma que tudo bate, para os dois', async () => {
+    const { a, b } = await createCouple(ctx);
+    await a.post('/api/bills', { name: 'Aluguel', amountCents: 150000, dueDay: 28, startMonth: M, shared: true });
+    const nu = (await a.post('/api/bills', { name: 'Nubank', amountCents: 200000, dueDay: 10, startMonth: M })).json();
+    await a.post(`/api/bills/${nu.id}/months/${M}/pay`, { amountCents: 198000 });
+    await a.post('/api/parcelados', { kind: 'cartao', description: 'TV', cardName: 'Nubank', installmentCents: 33333, installments: 3 });
+    await a.post('/api/parcelados', { kind: 'carne', description: 'Armário', cardName: 'Loja', installmentCents: 18000, installments: 10, currentInstallment: 4, dueDay: 15 });
+    const card = (await a.get('/api/cards')).json().cards.find((c: any) => c.name === 'Nubank');
+    await a.post('/api/expenses', { description: 'Uber', amountCents: 2750, paymentMethod: 'credito', cardId: card.id, category: 'transporte' });
+    await a.post('/api/expenses', { description: 'Celular', amountCents: 100001, paymentMethod: 'credito', cardId: card.id, installments: 3, category: 'outros', shared: true });
+    await a.post('/api/expenses', { description: 'Feira', amountCents: 8990, paymentMethod: 'pix', category: 'mercado', shared: true });
+    await b.post('/api/expenses', { description: 'Lanche', amountCents: 1500, paymentMethod: 'dinheiro', category: 'alimentacao' });
+    await a.post('/api/subscriptions', { name: 'Netflix', amountCents: 5590, chargeDay: 1, cardId: card.id, shared: true });
+    await a.post('/api/subscriptions', { name: 'Academia', amountCents: 9900, chargeDay: 5, paymentMethod: 'pix' });
+    await a.post('/api/incomes', { description: 'Salário', amountCents: 500000, day: 5 });
+    for (const who of [a, b]) {
+      const r = (await who.get(`/api/check?month=${M}`)).json();
+      const bad = r.checks.filter((c: any) => !c.ok);
+      expect(bad).toEqual([]);
+      expect(r.ok).toBe(true);
+      expect(r.checks.length).toBeGreaterThan(8);
+    }
+  });
+
   it('previsão 12 meses por cartão, o que termina em cada mês e recalcula ao adiantar/quitar', async () => {
     const { a } = await createCouple(ctx);
     const tv = (await a.post('/api/parcelados', { kind: 'cartao', description: 'TV', cardName: 'Nubank', installmentCents: 10000, installments: 3 })).json();

@@ -2,6 +2,7 @@
 
 | Versão | O que mudou |
 | --- | --- |
+| 0.8.2 | Conferidor de cálculos (Perfil > Conferir cálculos e link no quadro do cartão): refaz as contas direto dos lançamentos e compara com balanço, contas, gastos, fatura atual de cada cartão, previsão e saldo; previsão de parcelas fica só na aba Parcelas |
 | 0.8.1 | Início mostra o cartão de crédito: fatura deste mês (paga ou não) e quanto já está lançado para a do mês que vem, por cartão; campo de valor já coloca ponto e vírgula enquanto você digita, como nos apps de banco |
 | 0.8.0 | Gastos organizados: filtro por pessoa, por mês ou por datas, balanço Pix/débito × crédito × outros no topo e listas que abrem com a setinha; aba Assinaturas (repetem todo mês, ajuste de um mês, pausar/cancelar, aviso antes da cobrança, conta fixa vira assinatura); Contas e Parcelas com listas que abrem e fecham |
 | 0.7.0 | Balanço do mês no Início e em Contas (contas fixas, cartões e gastos: pago, falta e atrasado; só meu × do casal; comparação com o mês anterior); previsão das faturas nos próximos 12 meses por cartão, com o que termina e quanto libera; adiantar e quitar parcelas; editar parcelado |

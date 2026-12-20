@@ -20,6 +20,7 @@ Crie em **Perfil > Assistente** (pede a senha; a chave aparece uma vez). Guarde 
 | --- | --- |
 | Conferir conexão e permissões | `GET /api/assistant/me` |
 | Resumo de um mês (balanço, comparação com o mês anterior, previsão 12 meses) | `GET /api/dashboard?month=2027-01` |
+| Conferir se os cálculos do mês batem (`ok` e `checks[]` com `expectedCents` × `shownCents`) | `GET /api/check?month=2027-01` |
 | Assinaturas do mês (valor, próxima cobrança, totais por pessoa e por cartão) | `GET /api/subscriptions?month=2027-01` |
 | Gastos de um período (com assinaturas e totais Pix/débito × crédito × outros) | `GET /api/expenses?from=2026-12-01&to=2026-12-19` |
 | Previsão das faturas mês a mês (parcelas × à vista no crédito, por cartão, o que termina e quanto libera) | `GET /api/forecast?month=2027-01&months=12` |

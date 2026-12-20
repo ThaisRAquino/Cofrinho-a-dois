@@ -243,6 +243,11 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await shot(a, '16c-balanco');
   await a.getByRole('heading', { name: /Cartão de crédito/ }).scrollIntoViewIfNeeded();
   await shot(a, '16d-credito');
+  // Conferidor: refaz as contas e tudo bate
+  await a.getByRole('link', { name: /conferir cálculos/ }).click();
+  await expect(a.getByText('Tudo certo ✓')).toBeVisible();
+  await shot(a, '16e-conferir');
+  await a.goto('/');
   await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Parcelas' }).click();
   // Aba Cartões: só fechamento e vencimento, com a conta ligada em Contas
   await a.getByRole('tab', { name: 'Cartões (fechamento)' }).click();

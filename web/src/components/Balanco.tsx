@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { brl, Escolha, nomeMes, nomeMesCurto } from '../ui';
 
 export interface Balance {
@@ -231,7 +232,10 @@ export function CartaoCredito({ c }: { c: Credit }) {
         </div>
       ))}
       <p className="dica-suave" style={{ marginBottom: 0 }}>
-        O valor de {nomeMes(c.nextMonth, false)} soma parcelas, compras no crédito e assinaturas já lançadas. Ele cresce conforme vocês registram novos gastos no cartão.
+        A fatura atual soma parcelas, compras no crédito e assinaturas já lançadas. Ela cresce conforme vocês registram novos gastos no cartão.{' '}
+        <Link to="/conferir" className="botao-link">
+          🤖 conferir cálculos
+        </Link>
       </p>
     </section>
   );

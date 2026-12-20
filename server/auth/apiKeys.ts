@@ -71,6 +71,7 @@ const ALLOWED: [string, RegExp][] = [
   ['PATCH', new RegExp(`^/api/goals/${ID}$`)],
   ['POST', /^\/api\/reminders$/],
   ['GET', /^\/api\/dashboard(\?.*)?$/],
+  ['GET', /^\/api\/check(\?.*)?$/],
   ['GET', /^\/api\/bills(\?.*)?$/],
   ['POST', /^\/api\/bills\/[0-9a-f-]{36}\/months\/\d{4}-\d{2}\/pay$/],
   ['GET', /^\/api\/goals(\/[0-9a-f-]{36})?(\?.*)?$/],

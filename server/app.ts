@@ -35,6 +35,7 @@ import { expenseRoutes, expenseVisible } from './routes/expenses';
 import { incomeRoutes } from './routes/incomes';
 import { subscriptionRoutes } from './routes/subscriptions';
 import { dashboardRoutes } from './routes/dashboard';
+import { checkRoutes } from './routes/check';
 import { assistantRoutes } from './routes/assistant';
 import { memoryPusher, type Pusher } from './lib/push';
 
@@ -264,6 +265,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(incomeRoutes);
   await app.register(subscriptionRoutes);
   await app.register(dashboardRoutes);
+  await app.register(checkRoutes);
   await app.register(assistantRoutes);
 
   // Tempo real: uma conexão por aparelho, agrupada por casal.
