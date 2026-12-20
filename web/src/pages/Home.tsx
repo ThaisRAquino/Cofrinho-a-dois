@@ -4,7 +4,7 @@ import { get } from '../api';
 import { useMe } from '../hooks';
 import { InstallApp } from '../components/InstallApp';
 import { Avatar } from '../components/Avatar';
-import { Balanco, Previsao, type Balance, type ForecastMonth, type VsPrevious } from '../components/Balanco';
+import { Balanco, CartaoCredito, Previsao, type Balance, type Credit, type ForecastMonth, type VsPrevious } from '../components/Balanco';
 import { Barra, brl, CATEGORIAS, diaMes, diasAte, mesAtual, nomeMes, nomeMesCurto } from '../ui';
 
 interface Dashboard {
@@ -36,6 +36,7 @@ interface Dashboard {
   balance: Balance;
   vsPrevious: VsPrevious;
   forecast: ForecastMonth[];
+  credit: Credit;
 }
 
 const MODULOS = [
@@ -88,6 +89,8 @@ export function Home() {
           </div>
 
           <Balanco b={d.balance} vs={d.vsPrevious} temParceiro={!!me.partner} />
+
+          <CartaoCredito c={d.credit} />
 
           <section className="cartao" aria-labelledby="t-mes">
             <h2 id="t-mes">Entradas x saídas</h2>

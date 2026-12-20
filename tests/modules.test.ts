@@ -274,6 +274,24 @@ describe('balanço do mês e previsão de parcelas', () => {
     expect(db2.balance.totalCents).toBe(105000);
   });
 
+  it('cartão de crédito no Início: fatura deste mês (paga ou não) e o lançado para o mês que vem', async () => {
+    const { a, b } = await createCouple(ctx);
+    const nu = (await a.post('/api/bills', { name: 'Nubank', amountCents: 200000, dueDay: 10, startMonth: M })).json();
+    await a.post('/api/parcelados', { kind: 'cartao', description: 'TV', cardName: 'Nubank', installmentCents: 10000, installments: 3 });
+    await a.post('/api/parcelados', { kind: 'cartao', description: 'Sofá', cardName: 'Santander', installmentCents: 5000, installments: 6, shared: true });
+    let c = (await a.get(`/api/dashboard?month=${M}`)).json().credit;
+    expect(c).toMatchObject({ month: M, nextMonth: addMonths(M, 1), thisMonthCents: 205000, thisMonthPaidCents: 0, nextMonthCents: 15000 });
+    expect(c.cards.find((k: any) => k.cardName === 'Nubank')).toMatchObject({ thisMonth: { billCents: 200000, paid: false }, nextMonth: { launchedCents: 10000, parcelasCents: 10000 } });
+    expect(c.cards.find((k: any) => k.cardName === 'Santander').thisMonth).toMatchObject({ billCents: null, launchedCents: 5000 });
+    await a.post(`/api/bills/${nu.id}/months/${M}/pay`, {});
+    c = (await a.get(`/api/dashboard?month=${M}`)).json().credit;
+    expect(c.thisMonthPaidCents).toBe(200000);
+    expect(c.cards.find((k: any) => k.cardName === 'Nubank').thisMonth.paid).toBe(true);
+    // o outro não vê o cartão individual
+    const cb = (await b.get(`/api/dashboard?month=${M}`)).json().credit;
+    expect(cb.cards.map((k: any) => k.cardName)).toEqual(['Santander']);
+  });
+
   it('previsão 12 meses por cartão, o que termina em cada mês e recalcula ao adiantar/quitar', async () => {
     const { a } = await createCouple(ctx);
     const tv = (await a.post('/api/parcelados', { kind: 'cartao', description: 'TV', cardName: 'Nubank', installmentCents: 10000, installments: 3 })).json();

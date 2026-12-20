@@ -126,7 +126,9 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   // Entrada (salário) e gastos
   await a.goto('/entradas');
   await a.getByRole('button', { name: '+ Entrada' }).click();
-  await a.getByLabel('Valor').fill('4000');
+  // digitando número por número, como nos apps de banco: já aparece com ponto e vírgula
+  await a.getByLabel('Valor').pressSequentially('400000');
+  await expect(a.getByLabel('Valor')).toHaveValue('4.000,00');
   await a.getByRole('button', { name: 'Lançar entrada' }).click();
   await expect(a.getByText('Entrada lançada.')).toBeVisible();
   await a.getByRole('link', { name: /Gastos/ }).first().click();
@@ -237,7 +239,10 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await expect(a.getByRole('heading', { name: /Balanço de/ })).toBeVisible();
   await a.goto('/');
   await expect(a.getByRole('heading', { name: /Balanço de/ })).toBeVisible();
+  await expect(a.getByRole('heading', { name: /Cartão de crédito/ })).toBeVisible();
   await shot(a, '16c-balanco');
+  await a.getByRole('heading', { name: /Cartão de crédito/ }).scrollIntoViewIfNeeded();
+  await shot(a, '16d-credito');
   await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Parcelas' }).click();
   // Aba Cartões: só fechamento e vencimento, com a conta ligada em Contas
   await a.getByRole('tab', { name: 'Cartões (fechamento)' }).click();

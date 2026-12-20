@@ -2,6 +2,7 @@
 
 | Versão | O que mudou |
 | --- | --- |
+| 0.8.1 | Início mostra o cartão de crédito: fatura deste mês (paga ou não) e quanto já está lançado para a do mês que vem, por cartão; campo de valor já coloca ponto e vírgula enquanto você digita, como nos apps de banco |
 | 0.8.0 | Gastos organizados: filtro por pessoa, por mês ou por datas, balanço Pix/débito × crédito × outros no topo e listas que abrem com a setinha; aba Assinaturas (repetem todo mês, ajuste de um mês, pausar/cancelar, aviso antes da cobrança, conta fixa vira assinatura); Contas e Parcelas com listas que abrem e fecham |
 | 0.7.0 | Balanço do mês no Início e em Contas (contas fixas, cartões e gastos: pago, falta e atrasado; só meu × do casal; comparação com o mês anterior); previsão das faturas nos próximos 12 meses por cartão, com o que termina e quanto libera; adiantar e quitar parcelas; editar parcelado |
 | 0.6.0 | Aba Parcelas no menu: cadastro único (cartão só com o nome; carnê/boleto com vencimento já cria a conta fixa), resumo de quanto falta e alertas de parcelas acabando; pagar a conta em Contas baixa a parcela e mostra qual é a próxima; aba Cartões só para fechamento, com aviso no celular antes de fechar; conta fixa pode ser marcada como fatura, carnê ou boleto parcelado |

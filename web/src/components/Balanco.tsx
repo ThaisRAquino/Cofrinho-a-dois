@@ -178,3 +178,61 @@ export function Previsao({ meses, compacto }: { meses: ForecastMonth[]; compacto
     </section>
   );
 }
+
+export interface Credit {
+  month: string;
+  nextMonth: string;
+  thisMonthCents: number;
+  thisMonthPaidCents: number;
+  nextMonthCents: number;
+  cards: {
+    cardId: string;
+    cardName: string;
+    kind: string;
+    thisMonth: { billCents: number | null; paid: boolean; dueDate: string | null; launchedCents: number };
+    nextMonth: { launchedCents: number; parcelasCents: number; avulsosCents: number; assinaturasCents: number };
+  }[];
+}
+
+/** Cartão de crédito: fatura deste mês (paga ou não) e quanto já está lançado para a do mês que vem. */
+export function CartaoCredito({ c }: { c: Credit }) {
+  if (c.cards.length === 0) return null;
+  const faltaAgora = c.thisMonthCents - c.thisMonthPaidCents;
+  return (
+    <section className="cartao" aria-labelledby="t-credito">
+      <h2 id="t-credito">💳 Cartão de crédito</h2>
+      <div className="resumo" style={{ gridTemplateColumns: '1fr 1fr', marginBottom: 8 }}>
+        <div className={faltaAgora > 0 ? '' : 'ok'}>
+          <small>Fatura de {nomeMes(c.month, false)}</small>
+          <b>{brl(c.thisMonthCents)}</b>
+          <small>{faltaAgora > 0 ? `falta pagar ${brl(faltaAgora)}` : 'tudo pago ✓'}</small>
+        </div>
+        <div>
+          <small>Fatura de {nomeMes(c.nextMonth, false)}</small>
+          <b>{brl(c.nextMonthCents)}</b>
+          <small>lançado até agora</small>
+        </div>
+      </div>
+      {c.cards.map((k) => (
+        <div key={k.cardId} className="detalhe-linha" style={{ alignItems: 'flex-start' }}>
+          <span>
+            <b>{k.cardName}</b>
+            <br />
+            <small className="dica-suave">
+              {cap(nomeMes(c.month, false))}:{' '}
+              {k.thisMonth.billCents === null ? `${brl(k.thisMonth.launchedCents)} lançado (sem conta em Contas)` : `${brl(k.thisMonth.billCents)} ${k.thisMonth.paid ? '· paga ✓' : '· a pagar'}`}
+            </small>
+          </span>
+          <span style={{ textAlign: 'right' }}>
+            <b>{brl(k.nextMonth.launchedCents)}</b>
+            <br />
+            <small className="dica-suave">{nomeMesCurto(c.nextMonth)}</small>
+          </span>
+        </div>
+      ))}
+      <p className="dica-suave" style={{ marginBottom: 0 }}>
+        O valor de {nomeMes(c.nextMonth, false)} soma parcelas, compras no crédito e assinaturas já lançadas. Ele cresce conforme vocês registram novos gastos no cartão.
+      </p>
+    </section>
+  );
+}

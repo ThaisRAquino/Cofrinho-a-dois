@@ -9,17 +9,8 @@ import { toast } from './components/Layout';
 const fmtBRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 export const brl = (cents: number) => fmtBRL.format(cents / 100);
 
-/** "1.234,56" → 123456 centavos. */
-export function parseMoney(s: string): number | null {
-  const clean = s
-    .replace(/[^\d,.-]/g, '')
-    .replace(/\./g, '')
-    .replace(',', '.');
-  if (!clean) return null;
-  const n = Number(clean);
-  return Number.isFinite(n) ? Math.round(n * 100) : null;
-}
-const centsToField = (c: number | null | undefined) => (c == null ? '' : (c / 100).toFixed(2).replace('.', ','));
+import { centsToField, maskMoney } from './money';
+export { centsToField, maskMoney, parseMoney } from './money';
 
 export const TZ = 'America/Sao_Paulo';
 export function hojeSP() {
@@ -102,15 +93,14 @@ export function MoneyInput({ id, value, onChange, placeholder = '0,00', autoFocu
       <input
         id={id}
         type="text"
-        inputMode="decimal"
+        inputMode="numeric"
         autoComplete="off"
         placeholder={placeholder}
         autoFocus={autoFocus}
         value={text}
         onChange={(e) => {
-          const t = e.target.value.replace(/[^\d,.]/g, '');
-          setText(t);
-          const c = parseMoney(t);
+          const c = maskMoney(text, e.target.value);
+          setText(centsToField(c));
           last.current = c;
           onChange(c);
         }}

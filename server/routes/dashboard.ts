@@ -218,9 +218,45 @@ export async function dashboardRoutes(app: FastifyInstance) {
       12,
       subForecast,
     );
+    // Cartão de crédito: fatura deste mês (valor lançado em Contas, paga ou não) e
+    // o que já foi lançado para a fatura do mês que vem (parcelas + compras + assinaturas).
+    const creditCards = cards
+      .filter((c) => !c.archivedAt && (c.kind === 'cartao' || c.kind === 'terceiro'))
+      .map((c) => {
+        const bill = billRows.find((r) => isLinked(r.b, c));
+        const now = forecastMonths[0]?.byCard.find((x) => x.cardId === c.id);
+        const next = forecastMonths[1]?.byCard.find((x) => x.cardId === c.id);
+        return {
+          cardId: c.id,
+          cardName: c.name,
+          kind: c.kind,
+          thisMonth: {
+            billCents: bill ? (bill.bm.paidAt ? (bill.bm.paidAmountCents ?? bill.bm.amountCents) : bill.bm.amountCents) : null,
+            paid: !!bill?.bm.paidAt,
+            dueDate: bill?.bm.dueDate ?? null,
+            launchedCents: now?.totalCents ?? 0,
+          },
+          nextMonth: {
+            launchedCents: next?.totalCents ?? 0,
+            parcelasCents: next?.parcelasCents ?? 0,
+            avulsosCents: next?.avulsosCents ?? 0,
+            assinaturasCents: next?.assinaturasCents ?? 0,
+          },
+        };
+      })
+      .filter((c) => c.thisMonth.billCents !== null || c.thisMonth.launchedCents > 0 || c.nextMonth.launchedCents > 0);
+    const credit = {
+      month: m,
+      nextMonth: addMonths(m, 1),
+      cards: creditCards,
+      thisMonthCents: creditCards.reduce((s, c) => s + (c.thisMonth.billCents ?? c.thisMonth.launchedCents), 0),
+      thisMonthPaidCents: creditCards.filter((c) => c.thisMonth.paid).reduce((s, c) => s + (c.thisMonth.billCents ?? 0), 0),
+      nextMonthCents: creditCards.reduce((s, c) => s + c.nextMonth.launchedCents, 0),
+    };
     return {
       month: m,
       today,
+      credit,
       incomeCents,
       incomeByPerson,
       outCents,
