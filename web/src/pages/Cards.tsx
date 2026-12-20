@@ -199,7 +199,8 @@ function Parcelas({ onNovo }: { onNovo: () => void }) {
   if (!q.data || !cards.data) return null;
   const cartaoDe = (id: string) => cards.data!.cards.find((c) => c.id === id);
   const tipoDe = (p: Purchase) => cartaoDe(p.cardId)?.kind ?? 'cartao';
-  const ativas = q.data.items.filter((p) => !p.finished);
+  // Só parcelamentos (2x ou mais). Compra à vista no crédito fica em Gastos, não aqui.
+  const ativas = q.data.items.filter((p) => !p.finished && p.installments > 1);
   const mes = q.data.month;
   const proximo = proximoMes(mes);
   const acabamAgora = q.data.items.filter((p) => p.installments > 1 && p.lastMonth === mes);

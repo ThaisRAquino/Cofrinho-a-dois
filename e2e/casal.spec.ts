@@ -152,6 +152,13 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await expect(a.getByText('Gasto lançado.')).toBeVisible();
   await shot(a, '15-gastos');
 
+  // Gasto avulso no crédito (1x): fica só em Gastos
+  await a.getByRole('button', { name: '+ Gasto' }).click();
+  await a.getByLabel('Valor').fill('40');
+  await a.getByLabel('O que foi').fill('Livro');
+  await a.getByRole('radio', { name: 'Crédito' }).click();
+  await a.getByRole('button', { name: 'Lançar gasto' }).click();
+  await expect(a.getByText('Gasto lançado.')).toBeVisible();
   // Parcelas: cadastro único (cartão só com o nome; carnê com vencimento já cria a conta fixa)
   await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Parcelas' }).click();
   await a.getByRole('button', { name: '+ Parcelado' }).click();
@@ -174,6 +181,8 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await expect(a.locator('.item', { hasText: 'Geladeira' }).getByText('faltam 3 parcelas')).toBeVisible();
   await expect(a.locator('.item', { hasText: 'Armário da cozinha' }).getByText('faltam 8 parcelas')).toBeVisible();
   await expect(a.locator('summary', { hasText: 'Roxinho' })).toBeVisible();
+  // Compra à vista no crédito (gasto avulso) não aparece como parcela
+  await expect(a.locator('.item', { hasText: 'Livro' })).toHaveCount(0);
   // Pagar a conta do carnê em Contas baixa a parcela e diz qual é a próxima
   await a.goto('/contas');
   await a.getByRole('button', { name: /Armário da cozinha/ }).click();
