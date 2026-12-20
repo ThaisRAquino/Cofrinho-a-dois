@@ -23,6 +23,15 @@ export function Incomes() {
   const [mes, setMes] = useMes();
   const q = useQuery({ queryKey: ['incomes', mes], queryFn: () => get<{ items: Income[]; totals: { totalCents: number; byPerson: Record<string, number>; hiddenCents: number } }>(`/api/incomes?month=${mes}`) });
   const [form, setForm] = useState<Income | 'nova' | null>(null);
+  const [sel, setSel] = useState<Set<string> | null>(null);
+  const { busy, erro, run } = useAcao();
+  const minhas = q.data?.items.filter((i) => i.ownerId === me.user.id) ?? [];
+  const toggle = (id: string) => {
+    const n = new Set(sel);
+    if (n.has(id)) n.delete(id);
+    else n.add(id);
+    setSel(n);
+  };
   return (
     <>
       <Cabecalho titulo="Entradas" sub="Salários e outros valores que entram" />
@@ -50,13 +59,47 @@ export function Incomes() {
               {q.data.totals.hiddenCents > 0 && ` (${brl(q.data.totals.hiddenCents)} de ${me.partner.displayName} estão nessa situação)`}.
             </p>
           )}
+          {me.partner && minhas.length > 0 && !sel && (
+            <button type="button" className="botao-link" onClick={() => setSel(new Set())}>
+              Lançou no nome errado? Passar entradas para {me.partner.displayName}
+            </button>
+          )}
+          {sel && me.partner && (
+            <div className="cartao suave">
+              <b>Marque as entradas de {me.partner.displayName}</b>
+              <p className="dica-suave" style={{ margin: '4px 0 8px' }}>
+                Elas passam a contar no total dele (e nos próximos meses, se repetem) e ficam visíveis para os dois.
+              </p>
+              <button type="button" className="botao-link" onClick={() => setSel(sel.size === minhas.length ? new Set() : new Set(minhas.map((i) => i.id)))}>
+                {sel.size === minhas.length ? 'Desmarcar todas' : 'Marcar todas'}
+              </button>
+              <Erro msg={erro} />
+              <div className="pilha" style={{ marginTop: 8 }}>
+                <button
+                  type="button"
+                  className="botao"
+                  disabled={busy || sel.size === 0}
+                  onClick={async () => {
+                    const ok = await run(() => post('/api/incomes/owner', { ids: [...sel], ownerId: me.partner!.id }), { ok: `Entradas passadas para ${me.partner!.displayName}.`, keys: KEYS });
+                    if (ok) setSel(null);
+                  }}
+                >
+                  {busy ? 'Passando...' : `Passar ${sel.size} para ${me.partner.displayName}`}
+                </button>
+                <button type="button" className="botao secundario" disabled={busy} onClick={() => setSel(null)}>
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
           {q.data.items.length === 0 && <Vazio icone="💰">Nenhuma entrada em {nomeMes(mes)}. Lance o salário e marque "repete todo mês" para ele aparecer sozinho nos próximos meses.</Vazio>}
           <ul className="itens">
             {q.data.items.map((i) => {
               const p = pessoa(me, i.ownerId);
               return (
                 <li key={i.id}>
-                  <button type="button" className="item" onClick={() => setForm(i)}>
+                  <button type="button" className="item" onClick={() => (sel ? i.ownerId === me.user.id && toggle(i.id) : setForm(i))}>
+                    {sel && i.ownerId === me.user.id && <input type="checkbox" readOnly tabIndex={-1} aria-label={`Marcar ${i.description}`} checked={sel.has(i.id)} />}
                     <span className="ic" aria-hidden>
                       💰
                     </span>
@@ -81,9 +124,11 @@ export function Incomes() {
           </ul>
         </>
       )}
-      <button type="button" className="botao fab" onClick={() => setForm('nova')}>
-        + Entrada
-      </button>
+      {!sel && (
+        <button type="button" className="botao fab" onClick={() => setForm('nova')}>
+          + Entrada
+        </button>
+      )}
       {form && <FormEntrada i={form === 'nova' ? null : form} mes={mes} onClose={() => setForm(null)} />}
     </>
   );
@@ -129,7 +174,11 @@ function FormEntrada({ i, mes, onClose }: { i: Income | null; mes: string; onClo
         <Interruptor checked={repete} onChange={setRepete}>
           Repete todo mês (ex.: salário)
         </Interruptor>
-        {i && <p className="dica-suave">A alteração vale só para {nomeMes(mes)}. {i.recurring && 'Desligar a repetição remove os próximos meses.'}</p>}
+        {i && (
+          <p className="dica-suave">
+            A alteração vale só para {nomeMes(mes)}. {i.recurring && 'Desligar a repetição remove os próximos meses.'}
+          </p>
+        )}
         {me.partner && dono && (
           <Campo id="eq" label="De quem é esta entrada?" dica={doOutro ? `Conta no total de ${me.partner.displayName} e fica visível para os dois.` : undefined}>
             <Escolha

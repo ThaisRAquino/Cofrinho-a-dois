@@ -85,6 +85,7 @@ const ALLOWED: [string, RegExp][] = [
   ['POST', /^\/api\/expenses$/],
   ['GET', /^\/api\/incomes(\?.*)?$/],
   ['POST', /^\/api\/incomes$/],
+  ['POST', /^\/api\/incomes\/owner$/],
   ['GET', /^\/api\/reminders$/],
   ['GET', /^\/api\/assistant\/me$/],
 ];

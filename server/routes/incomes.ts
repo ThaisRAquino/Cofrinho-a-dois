@@ -144,9 +144,11 @@ export async function incomeRoutes(app: FastifyInstance) {
         recurring: z.boolean().optional(),
         shared: z.boolean().optional(),
         ownerId: z.uuid().optional(),
+        owner: z.enum(['eu', 'parceiro', 'casal']).optional(),
         version: z.number().int(),
       })
       .parse(req.body);
+    if (b.owner && b.ownerId === undefined) b.ownerId = (await resolveOwner(db, user, b.owner, i.shared)).ownerId;
     if (b.shared !== undefined && b.shared !== i.shared) assertOwner(i, user);
     let newOwner: { ownerId: string; shared: boolean } | null = null;
     if (b.ownerId !== undefined && b.ownerId !== i.ownerId) {
@@ -183,6 +185,31 @@ export async function incomeRoutes(app: FastifyInstance) {
     await logActivity(db, user.coupleId, actorOf(req), 'income.updated', 'income', i.id, { name: u.description }, onlyFor(u));
     changed(user);
     return { ok: true, version: u.version };
+  });
+
+  /** Passa várias entradas de uma vez para outra pessoa do casal (e os próximos meses da mesma série). */
+  app.post('/api/incomes/owner', async (req) => {
+    const user = requireUser(req);
+    const b = z
+      .object({ ids: z.array(z.uuid()).min(1, 'Escolha pelo menos uma entrada.').max(300), ownerId: z.uuid().optional(), owner: z.enum(['eu', 'parceiro', 'casal']).optional() })
+      .parse(req.body);
+    const target = await ownerFor(db, user, b.ownerId, b.owner, true);
+    const rows = await db.select().from(incomes).where(and(inArray(incomes.id, b.ids), isNull(incomes.deletedAt)));
+    if (rows.length !== b.ids.length) throw notFound('Alguma entrada não foi encontrada.');
+    for (const i of rows) assertOwner(assertVisible(i, user, 'Entrada') as Income, user);
+    let changedCount = 0;
+    for (const i of rows) {
+      if (i.ownerId === target.ownerId) continue;
+      const series = (await db.select().from(incomes).where(and(eq(incomes.seriesId, i.seriesId), isNull(incomes.deletedAt)))).filter((f) => monthDiff(i.month, f.month) >= 0);
+      await db
+        .update(incomes)
+        .set({ ownerId: target.ownerId, shared: target.ownerId === user.id ? i.shared : true, updatedAt: new Date() })
+        .where(inArray(incomes.id, series.map((f) => f.id)));
+      changedCount++;
+    }
+    await logActivity(db, user.coupleId, actorOf(req), 'income.owner', 'income', null, { count: changedCount });
+    changed(user);
+    return { ok: true, changed: changedCount };
   });
 
   app.delete<{ Params: { id: string } }>('/api/incomes/:id', async (req) => {

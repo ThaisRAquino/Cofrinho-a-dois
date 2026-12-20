@@ -17,6 +17,7 @@ const ACOES: Record<string, string> = {
   'password.reset': 'criou uma senha nova',
   'backup.run': 'fez um backup',
   'backup.restore_test': 'testou a restauração do backup',
+  'income.owner': 'passou entradas para o outro',
   'bill.created': 'cadastrou a conta',
   'bill.updated': 'alterou a conta',
   'bill.archived': 'excluiu a conta',

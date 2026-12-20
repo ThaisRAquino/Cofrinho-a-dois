@@ -404,6 +404,14 @@ describe('balanço do mês e previsão de parcelas', () => {
     // lançar direto no nome do outro
     await a.post('/api/incomes', { description: 'Extra dele', amountCents: 1000, ownerId: meB });
     expect((await b.get(`/api/incomes?month=${M}`)).json().totals.byPerson[meB]).toBe(251000);
+    // várias de uma vez (lançadas no nome errado)
+    const x1 = (await a.post('/api/incomes', { description: 'Pix 1', amountCents: 100 })).json().id;
+    const x2 = (await a.post('/api/incomes', { description: 'Pix 2', amountCents: 200 })).json().id;
+    const bulk = await a.post('/api/incomes/owner', { ids: [x1, x2], owner: 'parceiro' });
+    expect(bulk.json()).toMatchObject({ changed: 2 });
+    expect((await b.get(`/api/incomes?month=${M}`)).json().totals.byPerson[meB]).toBe(251300);
+    // não dá para passar entradas que não são suas
+    expect((await a.post('/api/incomes/owner', { ids: [x1], owner: 'eu' })).statusCode).toBe(403);
   });
 
   it('previsão 12 meses por cartão, o que termina em cada mês e recalcula ao adiantar/quitar', async () => {
