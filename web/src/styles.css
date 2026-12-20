@@ -1481,3 +1481,8 @@ details > summary.botao-link {
 .grupo.ok > summary b {
   color: var(--sucesso);
 }
+
+.resumo-3 b {
+  font-size: 0.95rem;
+  white-space: nowrap;
+}

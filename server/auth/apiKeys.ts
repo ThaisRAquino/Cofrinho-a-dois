@@ -72,6 +72,7 @@ const ALLOWED: [string, RegExp][] = [
   ['POST', /^\/api\/reminders$/],
   ['GET', /^\/api\/dashboard(\?.*)?$/],
   ['GET', /^\/api\/check(\?.*)?$/],
+  ['POST', /^\/api\/check\/statement$/],
   ['GET', /^\/api\/bills(\?.*)?$/],
   ['POST', /^\/api\/bills\/[0-9a-f-]{36}\/months\/\d{4}-\d{2}\/pay$/],
   ['GET', /^\/api\/goals(\/[0-9a-f-]{36})?(\?.*)?$/],

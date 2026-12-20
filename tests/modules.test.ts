@@ -355,6 +355,52 @@ describe('balanço do mês e previsão de parcelas', () => {
     expect(c.checks.find((x: any) => !x.ok).title).toBe('Nada lançado em dobro na fatura atual');
   });
 
+  it('compara o CSV da fatura do banco com o lançado: bate, a mais no sistema, falta lançar, parcela diferente', async () => {
+    const { a } = await createCouple(ctx);
+    const N = addMonths(M, 1);
+    await a.post('/api/parcelados', { kind: 'cartao', description: 'Sofá', cardName: 'Roxinho', installmentCents: 30690, installments: 10, currentInstallment: 3 });
+    await a.post('/api/parcelados', { kind: 'cartao', description: 'Sofá de novo', cardName: 'Roxinho', installmentCents: 30690, installments: 10, currentInstallment: 3 });
+    await a.post('/api/parcelados', { kind: 'cartao', description: 'Curso', cardName: 'Roxinho', installmentCents: 2990, installments: 12, currentInstallment: 4 });
+    const card = (await a.get('/api/cards')).json().cards.find((c: any) => c.name === 'Roxinho');
+    await a.post('/api/expenses', { description: 'Lanche', amountCents: 5912, paymentMethod: 'credito', cardId: card.id, category: 'alimentacao' });
+    const csv = [
+      'date,title,amount',
+      `${M}-19,Estorno de compra (Loja),"- 39,90"`,
+      `${M}-19,Lanchonete - NuPay,"59,12"`,
+      `${M}-18,Pix no Crédito - Fulano,"126,49"`,
+      `${M}-07,Pagamento recebido,"- 2.050,01"`,
+      `${M}-06,Loja*Sofas - Parcela 4/10,"306,90"`,
+      `${M}-06,Escola*Curso - Parcela 5/12,"29,90"`,
+    ].join('\n');
+    const r = await a.post('/api/check/statement', { cardId: card.id, month: N, csv });
+    expect(r.statusCode).toBe(200);
+    const c = r.json();
+    expect(c).toMatchObject({ statementTotalCents: 48251, paymentsCents: -205001, systemTotalCents: 70282 });
+    expect(c.matched).toHaveLength(3);
+    expect(c.extraInSystem.map((i: any) => i.description)).toEqual(['Sofá de novo']);
+    expect(c.missingInSystem.map((l: any) => l.amountCents)).toEqual([12649]);
+    expect(c.credits).toHaveLength(1);
+    expect((await a.post('/api/check/statement', { cardId: card.id, month: N, csv: 'nada,aqui\n1,2' })).statusCode).toBe(400);
+    // ajustar para bater: tira o repetido, lança o Pix no crédito e uma parcela que faltava
+    const csv2 = csv + `\n${M}-06,Loja*Cama - Parcela 3/6,"56,52"`;
+    const c2 = (await a.post('/api/check/statement', { cardId: card.id, month: N, csv: csv2 })).json();
+    const ap = await a.post('/api/check/statement/apply', {
+      cardId: card.id,
+      month: N,
+      remove: c2.extraInSystem.map((i: any) => i.id),
+      add: c2.missingInSystem.map((l: any) => ({ title: l.title, date: l.date, amountCents: l.amountCents, number: l.number, of: l.of })),
+    });
+    expect(ap.json()).toMatchObject({ removed: 1, added: 2 });
+    const c3 = (await a.post('/api/check/statement', { cardId: card.id, month: N, csv: csv2 })).json();
+    expect(c3.extraInSystem).toEqual([]);
+    expect(c3.missingInSystem).toEqual([]);
+    expect(c3.systemTotalCents).toBe(c3.statementTotalCents + 3990);
+    // a parcela lançada continua nos meses seguintes (4 de 6 no outro mês) e a conta do mês segue a fatura
+    const f = (await a.get(`/api/forecast?month=${N}`)).json().months;
+    expect(f[1].byCard[0].parcelasCents).toBeGreaterThan(0);
+    expect((await a.get(`/api/expenses?month=${M}`)).json().items.some((i: any) => i.description.startsWith('Pix no Crédito'))).toBe(true);
+  });
+
   it('previsão 12 meses por cartão, o que termina em cada mês e recalcula ao adiantar/quitar', async () => {
     const { a } = await createCouple(ctx);
     const tv = (await a.post('/api/parcelados', { kind: 'cartao', description: 'TV', cardName: 'Nubank', installmentCents: 10000, installments: 3 })).json();

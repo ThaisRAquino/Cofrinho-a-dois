@@ -253,7 +253,7 @@ export function CartaoCredito({ c }: { c: Credit }) {
       <p className="dica-suave" style={{ marginBottom: 0 }}>
         A fatura atual soma parcelas, compras no crédito e assinaturas já lançadas. Ela cresce conforme vocês registram novos gastos no cartão.{' '}
         <Link to="/conferir" className="botao-link">
-          🤖 conferir cálculos
+          🤖 conferir cálculos ou comparar com a fatura do banco
         </Link>
       </p>
     </section>

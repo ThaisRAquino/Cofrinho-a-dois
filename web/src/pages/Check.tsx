@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { get } from '../api';
 import { Loading } from '../components/Layout';
+import { CompararExtrato } from '../components/CompararExtrato';
 import { brl, Cabecalho, Grupo, nomeMes, SeletorMes, useMes } from '../ui';
 
 interface Check {
@@ -28,6 +29,7 @@ export function Conferir() {
   return (
     <>
       <Cabecalho titulo="🤖 Conferir cálculos" sub="Refaço as contas direto dos lançamentos e comparo com o que aparece nas telas." />
+      <CompararExtrato />
       <SeletorMes mes={mes} onChange={setMes} />
       {!r ? (
         <Loading />

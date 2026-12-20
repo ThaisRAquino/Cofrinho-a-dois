@@ -1,7 +1,10 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { and, inArray, isNull } from 'drizzle-orm';
-import { billMonths, expenses } from '../db/schema';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { billMonths, expenses, purchases as purchasesT } from '../db/schema';
+import { actorOf } from '../auth/apiKeys';
+import { logActivity } from '../lib/activity';
+import { onlyFor } from '../lib/items';
 import { requireUser, type SessionUser } from '../auth/sessions';
 import type { Db } from '../db/client';
 import { MONTH_RE, addMonths, monthDiff, spMonth } from '../lib/time';
@@ -11,6 +14,9 @@ import { monthRange } from './expenses';
 import { chargesBetween, visibleSubscriptions } from './subscriptions';
 import { canSee } from '../lib/items';
 import { isLinked } from '../lib/links';
+import { badRequest } from '../errors';
+import { invoiceItemsFn } from '../lib/invoiceItems';
+import { compareStatement, parseStatement } from '../lib/statement';
 
 /**
  * Conferidor dos cálculos: refaz as contas do jeito mais simples possível, direto dos lançamentos,
@@ -148,6 +154,118 @@ export async function runChecks(app: FastifyInstance, req: FastifyRequest, user:
 }
 
 export async function checkRoutes(app: FastifyInstance) {
+  /**
+   * Ajusta o cartão para bater com a fatura do banco, só com o que a pessoa marcou:
+   * tira compras a mais (vão para a lixeira, como apagar pela tela), lança o que falta e acerta o nº da parcela.
+   */
+  app.post('/api/check/statement/apply', async (req) => {
+    const user = requireUser(req);
+    if (actorOf(req).kind !== 'user') throw badRequest('Só pelo app.');
+    const body = z
+      .object({
+        cardId: z.uuid(),
+        month: z.string().regex(MONTH_RE),
+        remove: z.array(z.uuid()).max(200).default([]),
+        renumber: z.array(z.object({ purchaseId: z.uuid(), number: z.number().int().min(1).max(480) })).max(200).default([]),
+        add: z
+          .array(
+            z.object({
+              title: z.string().trim().min(1).max(60),
+              date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal('')),
+              amountCents: z.number().int().min(1).max(100_000_000),
+              number: z.number().int().min(1).max(480).nullable(),
+              of: z.number().int().min(2).max(480).nullable(),
+            }),
+          )
+          .max(300)
+          .default([]),
+      })
+      .parse(req.body);
+    const { db, hub } = app.deps;
+    const { cards, purchases: ps } = await visiblePurchases(db, user);
+    const card = cards.find((c) => c.id === body.cardId);
+    if (!card) throw badRequest('Cartão não encontrado.');
+    const mine = (id: string) => {
+      const p = ps.find((x) => x.id === id && x.cardId === card.id);
+      if (!p) throw badRequest('Compra não encontrada nesse cartão.');
+      return p;
+    };
+    const actor = actorOf(req);
+    for (const id of body.remove) {
+      const p = mine(id);
+      await db.update(purchasesT).set({ deletedAt: new Date(), version: p.version + 1 }).where(eq(purchasesT.id, p.id));
+      await db.update(expenses).set({ deletedAt: new Date() }).where(and(eq(expenses.purchaseId, p.id), isNull(expenses.deletedAt)));
+      await logActivity(db, user.coupleId, actor, 'purchase.deleted', 'purchase', p.id, { name: p.description, why: 'fatura do banco' }, onlyFor(card));
+    }
+    for (const r of body.renumber) {
+      const p = mine(r.purchaseId);
+      if (r.number > p.installments) throw badRequest('Parcela maior que o total.');
+      await db
+        .update(purchasesT)
+        .set({ firstMonth: addMonths(body.month, -(r.number - 1)), version: p.version + 1, updatedAt: new Date() })
+        .where(eq(purchasesT.id, p.id));
+    }
+    for (const a of body.add) {
+      const parc = a.number !== null && a.of !== null && a.number <= a.of;
+      const [p] = await db
+        .insert(purchasesT)
+        .values({
+          coupleId: user.coupleId,
+          cardId: card.id,
+          ownerId: user.id,
+          description: a.title,
+          totalCents: parc ? a.amountCents * a.of! : a.amountCents,
+          installments: parc ? a.of! : 1,
+          firstMonth: parc ? addMonths(body.month, -(a.number! - 1)) : body.month,
+          category: 'outros',
+          purchaseDate: a.date || null,
+        })
+        .returning();
+      if (!parc) {
+        await db.insert(expenses).values({
+          coupleId: user.coupleId,
+          ownerId: user.id,
+          description: a.title,
+          amountCents: a.amountCents,
+          date: a.date || `${body.month}-01`,
+          category: 'outros',
+          paymentMethod: 'credito',
+          purchaseId: p.id,
+          shared: card.shared,
+        });
+      }
+      await logActivity(db, user.coupleId, actor, 'purchase.created', 'purchase', p.id, { name: a.title, why: 'fatura do banco' }, onlyFor(card));
+    }
+    for (const t of ['cards.changed', 'expenses.changed', 'bills.changed'] as const) hub.publish(user.coupleId, { type: t, by: user.id });
+    return { ok: true, removed: body.remove.length, added: body.add.length, renumbered: body.renumber.length };
+  });
+
+  /** Compara o extrato/CSV da fatura do banco com o que está lançado no cartão naquele mês. Não grava nada. */
+  app.post('/api/check/statement', { bodyLimit: 600_000 }, async (req) => {
+    const user = requireUser(req);
+    const body = z
+      .object({
+        cardId: z.uuid('Escolha o cartão.'),
+        month: z.string().regex(MONTH_RE, 'Mês inválido.'),
+        csv: z.string().min(10, 'Arquivo vazio.').max(500_000, 'Arquivo grande demais.'),
+      })
+      .parse(req.body);
+    const { db } = app.deps;
+    const { cards, purchases } = await visiblePurchases(db, user);
+    const card = cards.find((c) => c.id === body.cardId);
+    if (!card) throw badRequest('Cartão não encontrado.');
+    let parsed;
+    try {
+      parsed = parseStatement(body.csv);
+    } catch (e) {
+      throw badRequest((e as Error).message);
+    }
+    if (!parsed.lines.length) throw badRequest('Não achei lançamentos no arquivo.');
+    const { subs, overrides } = await visibleSubscriptions(db, user);
+    const items = (await invoiceItemsFn(db, purchases, subs, overrides, body.month))(card.id);
+    return { cardId: card.id, cardName: card.name, month: body.month, paymentsCents: parsed.payments, ...compareStatement(items, parsed.lines) };
+  });
+
   app.get('/api/check', async (req) => {
     const user = requireUser(req);
     const q = z.object({ month: z.string().regex(MONTH_RE).optional() }).parse(req.query);

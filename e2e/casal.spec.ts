@@ -247,6 +247,14 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await a.getByRole('link', { name: /conferir cálculos/ }).click();
   await expect(a.getByText('Tudo certo ✓')).toBeVisible();
   await shot(a, '16e-conferir');
+  // Comparar com a fatura do banco (arquivo fictício)
+  await a.getByLabel('Arquivo da fatura').setInputFiles({
+    name: 'Banco_2027-01-13.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('date,title,amount\n2026-12-10,Padaria,"12,50"\n2026-12-07,Pagamento recebido,"- 100,00"\n'),
+  });
+  await expect(a.getByText('Falta lançar no sistema')).toBeVisible();
+  await shot(a, '16f-comparar');
   await a.goto('/');
   await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Parcelas' }).click();
   // Aba Cartões: só fechamento e vencimento, com a conta ligada em Contas
