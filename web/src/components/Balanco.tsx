@@ -203,14 +203,14 @@ export function CartaoCredito({ c }: { c: Credit }) {
       <h2 id="t-credito">💳 Cartão de crédito</h2>
       <div className="resumo" style={{ gridTemplateColumns: '1fr 1fr', marginBottom: 8 }}>
         <div className={faltaAgora > 0 ? '' : 'ok'}>
-          <small>Fatura de {nomeMes(c.month, false)}</small>
+          <small>Fatura que vence em {nomeMes(c.month, false)}</small>
           <b>{brl(c.thisMonthCents)}</b>
           <small>{faltaAgora > 0 ? `falta pagar ${brl(faltaAgora)}` : 'tudo pago ✓'}</small>
         </div>
         <div>
-          <small>Fatura de {nomeMes(c.nextMonth, false)}</small>
+          <small>Fatura atual (vence em {nomeMes(c.nextMonth, false)})</small>
           <b>{brl(c.nextMonthCents)}</b>
-          <small>lançado até agora</small>
+          <small>soma tudo que já foi lançado</small>
         </div>
       </div>
       {c.cards.map((k) => (
