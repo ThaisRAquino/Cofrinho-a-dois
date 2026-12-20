@@ -4,7 +4,7 @@ import { get } from '../api';
 import { useMe } from '../hooks';
 import { InstallApp } from '../components/InstallApp';
 import { Avatar } from '../components/Avatar';
-import { Balanco, CartaoCredito, Previsao, type Balance, type Credit, type ForecastMonth, type VsPrevious } from '../components/Balanco';
+import { Balanco, CartaoCredito, type Balance, type Credit, type ForecastMonth, type VsPrevious } from '../components/Balanco';
 import { Barra, brl, CATEGORIAS, diaMes, diasAte, mesAtual, nomeMes, nomeMesCurto } from '../ui';
 
 interface Dashboard {
@@ -160,14 +160,6 @@ export function Home() {
             )}
           </section>
 
-          <Previsao meses={d.forecast} compacto />
-          {d.forecast.some((f) => f.totalCents > 0) && (
-            <p style={{ marginTop: -6, textAlign: 'right' }}>
-              <Link to="/parcelas" className="botao-link">
-                ver previsão completa por cartão
-              </Link>
-            </p>
-          )}
 
           {d.topExpenses.length > 0 && (
             <section className="cartao" aria-labelledby="t-maiores">
