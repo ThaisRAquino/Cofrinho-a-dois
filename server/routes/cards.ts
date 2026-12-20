@@ -23,6 +23,8 @@ type Purchase = typeof purchases.$inferSelect;
 const cents = z.number().int('Valor inválido.').min(1, 'Informe o valor.').max(100_000_000, 'Valor alto demais.');
 const day = z.number().int().min(1, 'Dia de 1 a 31.').max(31, 'Dia de 1 a 31.');
 
+/** Carnê e boleto não têm fechamento de fatura. */
+export const semFatura = (k: string) => k === 'carne' || k === 'boleto';
 export const KINDS = ['cartao', 'carne', 'boleto', 'terceiro'] as const;
 const cardInput = z.object({
   name: z.string().trim().min(1, 'Dê um nome.').max(40, 'Nome com até 40 letras.'),
@@ -524,28 +526,61 @@ export async function cardRoutes(app: FastifyInstance) {
     const { p, c } = await loadPurchase(user, req.params.id);
     const b = z
       .object({
-        description: z.string().trim().min(1).max(80).optional(),
+        description: z.string().trim().min(1, 'Diga o que foi parcelado.').max(80).optional(),
         totalCents: cents.optional(),
-        installments: z.number().int().min(1).max(480).optional(),
+        installmentCents: cents.optional(),
+        installments: z.number().int().min(1).max(480, 'No máximo 480 parcelas.').optional(),
+        /** Em qual parcela está neste mês (recalcula o início). */
+        currentInstallment: z.number().int().min(1).optional(),
+        /** Cartão: muda para outro cartão pelo nome (cria se não existir). */
+        cardName: z.string().trim().min(1).max(40).optional(),
         category: z.enum(CATEGORIAS).optional(),
         firstMonth: z.string().regex(MONTH_RE).optional(),
         version: z.number().int(),
       })
       .parse(req.body);
+    const installments = b.installments ?? p.installments;
+    if (b.currentInstallment && b.currentInstallment > installments) throw badRequest('currentInstallment: a parcela atual não pode passar do total.');
+    const perParcel = b.installmentCents ?? Math.round(p.totalCents / p.installments);
+    const totalCents = b.totalCents ?? (b.installmentCents !== undefined || b.installments !== undefined ? perParcel * installments : undefined);
+    const firstMonth = b.firstMonth ?? (b.currentInstallment ? addMonths(spMonth(), -(b.currentInstallment - 1)) : undefined);
+    let cardId: string | undefined;
+    if (b.cardName && !semFatura(c.kind) && !sameText(b.cardName, c.name)) {
+      const mine = (await visibleCards(db, user)).filter((x) => !x.archivedAt && !semFatura(x.kind));
+      const found = mine.find((x) => sameText(x.name, b.cardName!));
+      cardId =
+        found?.id ??
+        (
+          await db
+            .insert(cards)
+            .values({ coupleId: user.coupleId, name: b.cardName, kind: 'cartao', closingDay: 1, dueDay: 1, limitCents: null, ownerId: user.id, shared: c.shared, remindDaysBefore: 0 })
+            .returning()
+        )[0].id;
+    }
     const [u] = await db
       .update(purchases)
       .set({
         ...(b.description !== undefined && { description: b.description }),
-        ...(b.totalCents !== undefined && { totalCents: b.totalCents }),
+        ...(totalCents !== undefined && { totalCents }),
         ...(b.installments !== undefined && { installments: b.installments }),
         ...(b.category !== undefined && { category: b.category }),
-        ...(b.firstMonth !== undefined && { firstMonth: b.firstMonth }),
+        ...(firstMonth !== undefined && { firstMonth }),
+        ...(cardId && { cardId }),
         version: b.version + 1,
         updatedAt: new Date(),
       })
       .where(and(eq(purchases.id, p.id), eq(purchases.version, b.version)))
       .returning();
     if (!u) throw conflict('stale', 'Essa compra foi alterada em outro aparelho. Atualizamos a tela.');
+    // Carnê/boleto com um só parcelamento: o nome do carnê acompanha o novo nome.
+    if (b.description !== undefined && semFatura(c.kind)) {
+      const outros = await db.select({ id: purchases.id }).from(purchases).where(and(eq(purchases.cardId, c.id), isNull(purchases.deletedAt)));
+      if (outros.length === 1) {
+        // Conta ligada só pelo nome: fixa a ligação antes de renomear, para não perder.
+        for (const bill of await visibleBills(db, user)) if (!bill.cardId && isLinked(bill, c)) await db.update(bills).set({ cardId: c.id }).where(eq(bills.id, bill.id));
+        await db.update(cards).set({ name: b.description.slice(0, 40), updatedAt: new Date() }).where(eq(cards.id, c.id));
+      }
+    }
     // O gasto ligado acompanha (descrição, valor, categoria).
     await db
       .update(expenses)

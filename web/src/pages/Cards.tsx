@@ -298,7 +298,9 @@ function Parcelas({ onNovo }: { onNovo: () => void }) {
 
 function DetalheCompra({ p, card, onClose }: { p: Purchase; card?: Card; onClose: () => void }) {
   const { busy, erro, run } = useAcao();
+  const [editando, setEditando] = useState(false);
   const carne = !!card && semFatura(card.kind);
+  if (editando) return <FormEditarParcelado p={p} card={card} onClose={onClose} />;
   return (
     <Folha titulo={p.description} onClose={onClose}>
       <div className="detalhe-valor">{p.currentNumber ? `Parcela ${p.currentNumber} de ${p.installments}` : `${p.installments} parcelas`}</div>
@@ -334,10 +336,13 @@ function DetalheCompra({ p, card, onClose }: { p: Purchase; card?: Card; onClose
         {carne ? `Baixa sozinha quando a conta "${card!.name}" é marcada como paga em Contas.` : `Baixa sozinha quando a conta do cartão "${card?.name ?? ''}" é marcada como paga em Contas (mesmo nome).`}
       </p>
       <Erro msg={erro} />
+      <button type="button" className="botao" style={{ marginTop: 14 }} onClick={() => setEditando(true)}>
+        ✏️ Editar parcelado
+      </button>
       <button
         type="button"
         className="botao perigo"
-        style={{ marginTop: 14 }}
+        style={{ marginTop: 10 }}
         disabled={busy}
         onClick={async () => {
           if (!confirm(`Excluir o parcelado "${p.description}"?${carne ? ' A conta fixa em Contas continua; exclua lá se quiser.' : ''}`)) return;
@@ -346,6 +351,79 @@ function DetalheCompra({ p, card, onClose }: { p: Purchase; card?: Card; onClose
       >
         Excluir parcelado
       </button>
+    </Folha>
+  );
+}
+
+function FormEditarParcelado({ p, card, onClose }: { p: Purchase; card?: Card; onClose: () => void }) {
+  const { busy, erro, setErro, run } = useAcao();
+  const cards = useCards();
+  const carne = !!card && semFatura(card.kind);
+  const [desc, setDesc] = useState(p.description);
+  const [cartao, setCartao] = useState(card?.name ?? '');
+  const [valor, setValor] = useState<number | null>(Math.round(p.totalCents / p.installments));
+  const [atual, setAtual] = useState(String(p.currentNumber ?? 1));
+  const [total, setTotal] = useState(String(p.installments));
+  const [categoria, setCategoria] = useState(p.category);
+  const nomesCartao = cards.data?.cards.filter((c) => !c.archived && !semFatura(c.kind)).map((c) => c.name) ?? [];
+
+  async function salvar(e: React.FormEvent) {
+    e.preventDefault();
+    const n = Number(total);
+    const a = Number(atual);
+    if (!desc.trim()) return setErro('Diga o que foi parcelado.');
+    if (!carne && !cartao.trim()) return setErro('Diga em qual cartão.');
+    if (!valor) return setErro('Informe o valor da parcela.');
+    if (!n || n < 1 || n > 480) return setErro('Total de parcelas de 1 a 480.');
+    if (!a || a < 1 || a > n) return setErro('A parcela atual precisa estar entre 1 e o total.');
+    const body = {
+      version: p.version,
+      description: desc,
+      installmentCents: valor,
+      installments: n,
+      category: categoria,
+      ...(atual !== String(p.currentNumber ?? 1) && { currentInstallment: a }),
+      ...(!carne && { cardName: cartao }),
+    };
+    if (await run(() => patch(`/api/purchases/${p.id}`, body), { ok: 'Parcelado atualizado.', keys: KEYS_ALL })) onClose();
+  }
+
+  return (
+    <Folha titulo="Editar parcelado" onClose={onClose}>
+      <form onSubmit={salvar} noValidate>
+        <Campo id="ed" label="O que foi parcelado">
+          <input id="ed" type="text" maxLength={60} value={desc} onChange={(e) => setDesc(e.target.value)} />
+        </Campo>
+        {!carne && (
+          <Campo id="ecartao" label="Em qual cartão?">
+            <input id="ecartao" type="text" list="lista-cartoes-ed" maxLength={40} value={cartao} onChange={(e) => setCartao(e.target.value)} />
+            <datalist id="lista-cartoes-ed">
+              {nomesCartao.map((n) => (
+                <option key={n} value={n} />
+              ))}
+            </datalist>
+          </Campo>
+        )}
+        <Campo id="ev" label="Valor da parcela">
+          <MoneyInput id="ev" value={valor} onChange={setValor} />
+        </Campo>
+        <div className="grade-2">
+          <Campo id="ea" label="Estou na parcela">
+            <input id="ea" type="number" inputMode="numeric" min={1} value={atual} onChange={(e) => setAtual(e.target.value)} />
+          </Campo>
+          <Campo id="et" label="De quantas">
+            <input id="et" type="number" inputMode="numeric" min={1} max={480} value={total} onChange={(e) => setTotal(e.target.value)} />
+          </Campo>
+        </div>
+        <Campo id="ecat" label="Categoria">
+          <SelectCategoria id="ecat" value={categoria} onChange={setCategoria} />
+        </Campo>
+        {carne && <p className="dica-suave">O vencimento e o valor da conta em Contas são editados lá, na conta "{card!.name}".</p>}
+        <Erro msg={erro} />
+        <button type="submit" className="botao" disabled={busy}>
+          {busy ? 'Salvando...' : 'Salvar'}
+        </button>
+      </form>
     </Folha>
   );
 }

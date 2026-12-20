@@ -234,6 +234,24 @@ describe('cadastro único de parcelado', () => {
   });
 });
 
+describe('editar parcelado', () => {
+  it('muda nome, valor, parcela atual e cartão; carnê renomeado continua ligado à conta', async () => {
+    const { a } = await createCouple(ctx);
+    const r = (await a.post('/api/parcelados', { kind: 'cartao', description: 'DIO', cardName: 'Nubank', installmentCents: 5000, installments: 12, currentInstallment: 3 })).json();
+    const e = await a.patch(`/api/purchases/${r.id}`, { version: r.version, description: 'Curso DIO', installmentCents: 6000, currentInstallment: 4, cardName: 'Santander' });
+    expect(e.statusCode).toBe(200);
+    const p = (await a.get('/api/purchases')).json().items[0];
+    expect(p).toMatchObject({ description: 'Curso DIO', totalCents: 72000, currentNumber: 4, installments: 12 });
+    expect((await a.get('/api/cards')).json().cards.find((c: any) => c.id === p.cardId).name).toBe('Santander');
+    // carnê: o nome acompanha e a conta continua ligada
+    const conta = (await a.post('/api/bills', { name: 'Armário', amountCents: 18000, dueDay: 15, startMonth: M })).json();
+    const k = (await a.post('/api/parcelados', { kind: 'carne', description: 'Armário', installmentCents: 18000, installments: 12, currentInstallment: 5, dueDay: 15 })).json();
+    await a.patch(`/api/purchases/${k.id}`, { version: k.version, description: 'Armário da cozinha' });
+    const pago = (await a.post(`/api/bills/${conta.id}/months/${M}/pay`, {})).json();
+    expect(pago.parcelas[0]).toMatchObject({ description: 'Armário da cozinha', number: 5, next: 6 });
+  });
+});
+
 describe('entradas', () => {
   it('salário que repete aparece no mês seguinte uma vez só; o outro vê só as do casal', async () => {
     const { a, b, userA } = await createCouple(ctx);

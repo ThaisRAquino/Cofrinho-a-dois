@@ -205,6 +205,13 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await expect(a.locator('.item', { hasText: 'Curso de inglês' }).getByText('faltam 5 parcelas')).toBeVisible();
   await expect(a.getByText('Ainda falta pagar')).toBeVisible();
   await shot(a, '16-parcelas');
+  // Editar parcelado: muda o nome
+  await a.locator('.item', { hasText: 'Geladeira' }).click();
+  await a.getByRole('button', { name: '✏️ Editar parcelado' }).click();
+  await a.getByLabel('O que foi parcelado').fill('Geladeira nova');
+  await a.getByRole('button', { name: 'Salvar', exact: true }).click();
+  await expect(a.getByText('Parcelado atualizado.')).toBeVisible();
+  await expect(a.locator('.item', { hasText: 'Geladeira nova' }).getByText('faltam 2 parcelas')).toBeVisible();
   // Aba Cartões: só fechamento e vencimento, com a conta ligada em Contas
   await a.getByRole('tab', { name: 'Cartões (fechamento)' }).click();
   await expect(a.locator('.item', { hasText: 'Roxinho' }).getByText(/Fecha dia 25 · vence dia 5/)).toBeVisible();
