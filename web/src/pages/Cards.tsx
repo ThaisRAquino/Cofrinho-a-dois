@@ -62,7 +62,7 @@ interface Purchase {
   prepaid: number;
   version: number;
 }
-const KEYS = [['cards'], ['purchases'], ['expenses']];
+const KEYS = [['cards'], ['purchases'], ['expenses'], ['bills'], ['dashboard']];
 export const ICONE_TIPO: Record<string, string> = {
   cartao: '💳',
   carne: '🧾',

@@ -47,6 +47,7 @@ interface BillItem {
   endMonth: string | null;
   notes: string | null;
   cardId: string | null;
+  followsCard?: boolean;
   version: number;
   month: {
     id: string;
@@ -56,6 +57,7 @@ interface BillItem {
     paidAt: string | null;
     paidBy: string | null;
     paidAmountCents: number | null;
+    manualAmount: boolean;
     status: 'paga' | 'atrasada' | 'vence_hoje' | 'a_vencer';
     version: number;
     attachments: Anexo[];
@@ -290,6 +292,25 @@ function Detalhe({ b, mes, onClose, onEdit }: { b: BillItem; mes: string; onClos
         </div>
       )}
       <Ligada b={b} />
+      {b.followsCard && !m.paidAt && (
+        <p className="dica-suave">
+          {m.manualAmount ? (
+            <>
+              Valor digitado à mão.{' '}
+              <button
+                type="button"
+                className="botao-link"
+                disabled={busy}
+                onClick={() => run(() => patch(`/api/bills/${b.id}/months/${mes}`, { amountCents: m.amountCents, version: m.version, auto: true }), { ok: 'Voltou a seguir a fatura lançada.', keys: KEYS })}
+              >
+                Voltar ao automático
+              </button>
+            </>
+          ) : (
+            '🔄 Valor automático: soma as compras, parcelas e assinaturas lançadas neste cartão. Atualiza sozinho.'
+          )}
+        </p>
+      )}
       {b.notes && <p className="dica-suave">{b.notes}</p>}
 
       <h3 style={{ marginTop: 16 }}>Comprovante</h3>

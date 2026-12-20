@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { brl, Escolha, nomeMes, nomeMesCurto } from '../ui';
+import { brl, Escolha, Grupo, nomeMes, nomeMesCurto } from '../ui';
 
 export interface Balance {
   month: string;
@@ -191,7 +191,13 @@ export interface Credit {
     cardName: string;
     kind: string;
     thisMonth: { billCents: number | null; paid: boolean; dueDate: string | null; launchedCents: number };
-    nextMonth: { launchedCents: number; parcelasCents: number; avulsosCents: number; assinaturasCents: number };
+    nextMonth: {
+      launchedCents: number;
+      parcelasCents: number;
+      avulsosCents: number;
+      assinaturasCents: number;
+      items: { kind: 'parcela' | 'compra' | 'assinatura'; id: string; description: string; number: number | null; of: number | null; amountCents: number; source: string; duplicate: boolean }[];
+    };
   }[];
 }
 
@@ -214,23 +220,36 @@ export function CartaoCredito({ c }: { c: Credit }) {
           <small>soma tudo que já foi lançado</small>
         </div>
       </div>
-      {c.cards.map((k) => (
-        <div key={k.cardId} className="detalhe-linha" style={{ alignItems: 'flex-start' }}>
-          <span>
-            <b>{k.cardName}</b>
-            <br />
-            <small className="dica-suave">
+      {c.cards.map((k) => {
+        const dups = k.nextMonth.items.filter((i) => i.duplicate).length;
+        return (
+          <Grupo key={k.cardId} id={`credito-${k.cardId}`} titulo={`💳 ${k.cardName}${dups ? ' ⚠️' : ''}`} qtd={k.nextMonth.items.length} total={k.nextMonth.launchedCents} tom={dups ? 'alerta' : undefined}>
+            <p className="dica-suave" style={{ marginTop: 0 }}>
               {cap(nomeMes(c.month, false))}:{' '}
-              {k.thisMonth.billCents === null ? `${brl(k.thisMonth.launchedCents)} lançado (sem conta em Contas)` : `${brl(k.thisMonth.billCents)} ${k.thisMonth.paid ? '· paga ✓' : '· a pagar'}`}
-            </small>
-          </span>
-          <span style={{ textAlign: 'right' }}>
-            <b>{brl(k.nextMonth.launchedCents)}</b>
-            <br />
-            <small className="dica-suave">{nomeMesCurto(c.nextMonth)}</small>
-          </span>
-        </div>
-      ))}
+              {k.thisMonth.billCents === null ? `${brl(k.thisMonth.launchedCents)} lançado` : `${brl(k.thisMonth.billCents)} ${k.thisMonth.paid ? '· paga ✓' : '· a pagar'}`}
+            </p>
+            {dups > 0 && <p className="vermelho" style={{ marginTop: 0 }}>⚠️ {dups === 2 ? 'Dois itens parecem' : `${dups} itens parecem`} lançados em dobro. Confira e apague o repetido em Parcelas ou Gastos.</p>}
+            <ul className="lista">
+              {k.nextMonth.items.map((i) => (
+                <li key={`${i.kind}-${i.id}`} className="item">
+                  <div style={{ flex: 1 }}>
+                    <b className={i.duplicate ? 'vermelho' : ''}>
+                      {i.duplicate ? '⚠️ ' : ''}
+                      {i.description}
+                    </b>
+                    <br />
+                    <small className="dica-suave">
+                      {i.kind === 'parcela' ? `parcela ${i.number} de ${i.of}` : i.kind === 'compra' ? 'compra no crédito' : 'assinatura'} · lançado em {i.source}
+                      {i.duplicate ? ' · possível duplicado' : ''}
+                    </small>
+                  </div>
+                  <b>{brl(i.amountCents)}</b>
+                </li>
+              ))}
+            </ul>
+          </Grupo>
+        );
+      })}
       <p className="dica-suave" style={{ marginBottom: 0 }}>
         A fatura atual soma parcelas, compras no crédito e assinaturas já lançadas. Ela cresce conforme vocês registram novos gastos no cartão.{' '}
         <Link to="/conferir" className="botao-link">

@@ -16,7 +16,7 @@ import { logActivity } from '../lib/activity';
 import { assertOwner, assertVisible, canSee, CATEGORIAS, onlyFor, patchOf } from '../lib/items';
 import { forecast } from '../lib/forecast';
 import { chargesBetween, visibleSubscriptions } from './subscriptions';
-import { effectiveLastMonth, invoiceMonthFor, parcelIn, purchaseProgress } from '../lib/finance';
+import { effectiveLastMonth, purchaseMonthFor, parcelIn, purchaseProgress } from '../lib/finance';
 import { addMonths, DATE_RE, dueDateIn, MONTH_RE, monthDiff, spMonth, spToday } from '../lib/time';
 
 type Card = typeof cards.$inferSelect;
@@ -376,7 +376,7 @@ export async function cardRoutes(app: FastifyInstance) {
       ? b.firstMonth
       : b.currentInstallment
         ? addMonths(b.invoiceMonth ?? spMonth(), -(b.currentInstallment - 1))
-        : invoiceMonthFor(b.purchaseDate ?? spToday(), card.closingDay, card.dueDay);
+        : purchaseMonthFor(b.purchaseDate ?? spToday(), card);
     if (fromAssistant) {
       const { purchases: ps } = await visiblePurchases(db, user, [card]);
       const same = ps.find((p) => sameText(p.description, b.description) && p.totalCents === total && p.installments === b.installments && p.firstMonth === firstMonth);

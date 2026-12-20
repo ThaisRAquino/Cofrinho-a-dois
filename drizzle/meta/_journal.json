@@ -85,6 +85,13 @@
       "when": 1797729590511,
       "tag": "0011_assinaturas",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797734241459,
+      "tag": "0012_fatura_automatica",
+      "breakpoints": true
     }
   ]
 }

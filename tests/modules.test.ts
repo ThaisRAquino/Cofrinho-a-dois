@@ -316,6 +316,45 @@ describe('balanço do mês e previsão de parcelas', () => {
     }
   });
 
+  it('conta do cartão em Contas acompanha sozinha a fatura lançada; valor à mão fica fixo; aponta lançamento em dobro', async () => {
+    const { a } = await createCouple(ctx);
+    const N = addMonths(M, 1);
+    const nu = (await a.post('/api/bills', { name: 'Nubank', amountCents: 100000, dueDay: 10, startMonth: M })).json();
+    await a.post('/api/parcelados', { kind: 'cartao', description: 'TV', cardName: 'Nubank', installmentCents: 20000, installments: 5, currentInstallment: 2 });
+    const mes = async () => (await a.get(`/api/bills?month=${N}`)).json().items.find((i: any) => i.name === 'Nubank');
+    let j = await mes();
+    expect(j.followsCard).toBe(true);
+    expect(j.month).toMatchObject({ amountCents: 20000, manualAmount: false });
+    // compra no crédito hoje (cartão sem fechamento) cai na fatura aberta, a do mês que vem
+    const card = (await a.get('/api/cards')).json().cards.find((c: any) => c.name === 'Nubank');
+    await a.post('/api/expenses', { description: 'Uber', amountCents: 2750, paymentMethod: 'credito', cardId: card.id, category: 'transporte' });
+    j = await mes();
+    expect(j.month.amountCents).toBe(22750);
+    const d = (await a.get(`/api/dashboard?month=${M}`)).json();
+    expect(d.credit.nextMonthCents).toBe(22750);
+    expect(d.balance.cartoes.totalCents).toBe(100000);
+    // valor digitado à mão fica; "voltar ao automático" volta a seguir a fatura
+    await a.patch(`/api/bills/${nu.id}/months/${N}`, { amountCents: 30000, version: j.month.version });
+    await a.post('/api/expenses', { description: 'Livro', amountCents: 4000, paymentMethod: 'credito', cardId: card.id, category: 'outros' });
+    j = await mes();
+    expect(j.month).toMatchObject({ amountCents: 30000, manualAmount: true });
+    await a.patch(`/api/bills/${nu.id}/months/${N}`, { amountCents: 30000, version: j.month.version, auto: true });
+    expect((await mes()).month).toMatchObject({ amountCents: 26750, manualAmount: false });
+    // conta paga não muda mais
+    await a.post(`/api/bills/${nu.id}/months/${N}/pay`, {});
+    await a.post('/api/expenses', { description: 'Farmácia', amountCents: 5000, paymentMethod: 'credito', cardId: card.id, category: 'saude' });
+    expect((await mes()).month.amountCents).toBe(26750);
+    let c = (await a.get(`/api/check?month=${M}`)).json();
+    expect(c.checks.filter((x: any) => !x.ok)).toEqual([]);
+    // o mesmo parcelado lançado também em Gastos: aparece como possível duplicado
+    await a.post('/api/expenses', { description: 'Televisão', amountCents: 100000, paymentMethod: 'credito', cardId: card.id, installments: 5, category: 'outros', date: `${addMonths(M, -1)}-10` });
+    const it = (await a.get(`/api/dashboard?month=${M}`)).json().credit.cards[0].nextMonth.items;
+    expect(it.filter((i: any) => i.duplicate).map((i: any) => i.source).sort()).toEqual(['Gastos', 'Parcelas']);
+    c = (await a.get(`/api/check?month=${M}`)).json();
+    expect(c.ok).toBe(false);
+    expect(c.checks.find((x: any) => !x.ok).title).toBe('Nada lançado em dobro na fatura atual');
+  });
+
   it('previsão 12 meses por cartão, o que termina em cada mês e recalcula ao adiantar/quitar', async () => {
     const { a } = await createCouple(ctx);
     const tv = (await a.post('/api/parcelados', { kind: 'cartao', description: 'TV', cardName: 'Nubank', installmentCents: 10000, installments: 3 })).json();

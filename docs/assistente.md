@@ -37,7 +37,7 @@ Crie em **Perfil > Assistente** (pede a senha; a chave aparece uma vez). Guarde 
 - `balance.byScope`: `meuCents` (só meu, com cadeado) e `casalCents`.
 - `vsPrevious`: `totalCents` do mês anterior, `diffCents` e `diffPct`.
 - `forecast[]`: por mês, `parcelasCents`, `avulsosCents`, `totalCents`, `byCard[]`, `ending[]` (o que termina) e `freesCents` (quanto libera por mês a partir do mês seguinte).
-- `credit`: cartão de crédito. `thisMonthCents` e `thisMonthPaidCents` (fatura deste mês, pelo valor em Contas), `nextMonthCents` (já lançado para a fatura do mês que vem) e `cards[]` com `thisMonth` (`billCents`, `paid`, `dueDate`, `launchedCents`) e `nextMonth` (`launchedCents`, `parcelasCents`, `avulsosCents`, `assinaturasCents`).
+- `credit`: cartão de crédito. `thisMonthCents` e `thisMonthPaidCents` (fatura deste mês, pelo valor em Contas), `nextMonthCents` (já lançado para a fatura do mês que vem) e `cards[]` com `thisMonth` (`billCents`, `paid`, `dueDate`, `launchedCents`) e `nextMonth` (`launchedCents`, `parcelasCents`, `avulsosCents`, `assinaturasCents`, `items[]` com `description`, `number`/`of`, `amountCents`, `source` e `duplicate`). A conta do cartão em Contas acompanha sozinha a fatura aberta; `PATCH /api/bills/{id}/months/{AAAA-MM}` com `auto: true` volta ao automático.
 
 ## Cadastrar
 **Conta fixa** `POST /api/bills`

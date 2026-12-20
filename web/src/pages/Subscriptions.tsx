@@ -31,7 +31,7 @@ interface SubsResponse {
   items: Sub[];
   totals: { totalCents: number; creditCents: number; byPerson: Record<string, number>; byCard: Record<string, { cardName: string; totalCents: number }>; active: number };
 }
-const KEYS = [['subscriptions'], ['expenses'], ['dashboard'], ['purchases']];
+const KEYS = [['subscriptions'], ['expenses'], ['dashboard'], ['purchases'], ['bills']];
 
 export function Subscriptions() {
   const me = useMe().data!;

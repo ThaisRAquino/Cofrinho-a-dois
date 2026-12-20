@@ -10,6 +10,7 @@ import { visibleCards, visiblePurchases } from './cards';
 import { monthRange } from './expenses';
 import { chargesBetween, visibleSubscriptions } from './subscriptions';
 import { canSee } from '../lib/items';
+import { isLinked } from '../lib/links';
 
 /**
  * Conferidor dos cálculos: refaz as contas do jeito mais simples possível, direto dos lançamentos,
@@ -117,6 +118,19 @@ export async function runChecks(app: FastifyInstance, req: FastifyRequest, user:
       'Soma das faturas atuais.',
     ),
   );
+
+  // 4b. Conta do cartão em Contas acompanha a fatura lançada (quando automática).
+  const contasNext = await ask(`/api/bills?month=${next}`);
+  for (const bill of contasNext.items as { name: string; cardId: string | null; followsCard?: boolean; month: { amountCents: number; paidAt: string | null; manualAmount: boolean } }[]) {
+    if (!bill.followsCard || bill.month.paidAt || bill.month.manualAmount) continue;
+    const c = credito.find((k) => isLinked({ ...bill, coupleId: user.coupleId }, k));
+    const launched = c ? (agora.out.get(c.id) ?? 0) : 0;
+    if (!launched) continue;
+    checks.push(check('Cartão de crédito', `Conta "${bill.name}" em Contas acompanha a fatura`, launched, bill.month.amountCents, 'Valor automático da conta do cartão = fatura lançada.'));
+  }
+  // 4c. Itens que parecem lançados em dobro.
+  const dup = (d.credit.cards as { nextMonth: { items: { duplicate: boolean; amountCents: number }[] } }[]).flatMap((k) => k.nextMonth.items).filter((i) => i.duplicate);
+  checks.push(check('Cartão de crédito', 'Nada lançado em dobro na fatura atual', 0, dup.reduce((s2, i) => s2 + i.amountCents, 0), 'Mesmo nome e valor, ou parcelado com mesmo valor e nº de parcelas, no mesmo cartão.'));
 
   // 5. Previsão: cada mês soma os cartões, e bate com a conta refeita.
   for (let k = 0; k < Math.min(3, d.forecast.length); k++) {

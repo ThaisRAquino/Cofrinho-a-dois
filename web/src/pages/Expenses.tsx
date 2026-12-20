@@ -54,7 +54,7 @@ interface ExpensesResponse {
   items: Expense[];
   totals: { totalCents: number; outsideCardCents: number; creditCents: number; byCategory: Record<string, number> };
 }
-const KEYS = [['expenses'], ['cards'], ['purchases']];
+const KEYS = [['expenses'], ['cards'], ['purchases'], ['bills'], ['dashboard']];
 
 export function AbasDinheiro() {
   return (

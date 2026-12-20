@@ -9,7 +9,7 @@ import { actorOf } from '../auth/apiKeys';
 import { badRequest, conflict, notFound } from '../errors';
 import { logActivity } from '../lib/activity';
 import { assertOwner, assertVisible, canSee, CATEGORIAS, FORMAS_PAGAMENTO, onlyFor } from '../lib/items';
-import { invoiceMonthFor } from '../lib/finance';
+import { purchaseMonthFor } from '../lib/finance';
 import { DATE_RE, lastDayOfMonth, MONTH_RE, spMonth, spToday } from '../lib/time';
 
 type Expense = typeof expenses.$inferSelect;
@@ -157,7 +157,7 @@ export async function expenseRoutes(app: FastifyInstance) {
           description: b.description,
           totalCents: b.amountCents,
           installments: b.installments,
-          firstMonth: invoiceMonthFor(date, card.closingDay, card.dueDay),
+          firstMonth: purchaseMonthFor(date, card),
           category: b.category,
           purchaseDate: date,
         })
@@ -236,7 +236,7 @@ export async function expenseRoutes(app: FastifyInstance) {
             totalCents: u.amountCents,
             category: u.category,
             purchaseDate: u.date,
-            ...(b.date !== undefined && { firstMonth: invoiceMonthFor(u.date, row.c.closingDay, row.c.dueDay) }),
+            ...(b.date !== undefined && { firstMonth: purchaseMonthFor(u.date, row.c) }),
             version: row.p.version + 1,
             updatedAt: new Date(),
           })

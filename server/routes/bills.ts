@@ -7,13 +7,14 @@ import { brl } from '../lib/money';
 import { z } from 'zod';
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { attachments, billMonths, bills, cards, purchases } from '../db/schema';
-import { notifyFinishedParcels, syncInvoiceFromBill } from '../lib/links';
+import { isLinked, notifyFinishedParcels, syncInvoiceFromBill } from '../lib/links';
 import type { Db } from '../db/client';
 import { requireUser, type SessionUser } from '../auth/sessions';
 import { badRequest, conflict, notFound } from '../errors';
 import { logActivity } from '../lib/activity';
 import { assertOwner, assertVisible, canSee, CATEGORIAS, FORMAS_PAGAMENTO, onlyFor, patchOf } from '../lib/items';
 import { parcelIn } from '../lib/finance';
+import { syncCardBillMonths } from '../lib/cardBills';
 import { DATE_RE, MONTH_RE, addMonths, dueDateIn, monthDiff, spMonth, spToday } from '../lib/time';
 
 type Bill = typeof bills.$inferSelect;
@@ -62,10 +63,11 @@ export async function ensureMonths(db: Db, list: Bill[], m: string) {
     .insert(billMonths)
     .values(need.map((b) => ({ billId: b.id, month: m, amountCents: b.amountCents, dueDate: dueDateIn(m, b.dueDay) })))
     .onConflictDoNothing();
-  return db
+  const rows = await db
     .select()
     .from(billMonths)
     .where(and(eq(billMonths.month, m), inArray(billMonths.billId, need.map((b) => b.id))));
+  return syncCardBillMonths(db, need, rows);
 }
 
 export type BillStatus = 'paga' | 'atrasada' | 'vence_hoje' | 'a_vencer';
@@ -109,6 +111,7 @@ function view(b: Bill, bm: BillMonth | undefined, files: (typeof attachments.$in
       paidAt: bm.paidAt,
       paidBy: bm.paidBy,
       paidAmountCents: bm.paidAmountCents,
+      manualAmount: bm.manualAmount,
       status: statusOf(bm, today),
       version: bm.version,
       attachments: files
@@ -146,9 +149,10 @@ export async function billRoutes(app: FastifyInstance) {
           .where(and(eq(attachments.kind, 'bill_month'), inArray(attachments.refId, rows.map((r) => r.id)), isNull(attachments.deletedAt)))
       : [];
     const today = spToday();
+    const creditCards = (await db.select().from(cards).where(eq(cards.coupleId, user.coupleId))).filter((c) => !c.archivedAt && (c.kind === 'cartao' || c.kind === 'terceiro'));
     const items = all
       .filter((b) => byBill.has(b.id))
-      .map((b) => view(b, byBill.get(b.id), files, today))
+      .map((b) => ({ ...view(b, byBill.get(b.id), files, today), followsCard: creditCards.some((c) => isLinked(b, c)) }))
       .sort((a, b) => (a.month!.dueDate < b.month!.dueDate ? -1 : a.month!.dueDate > b.month!.dueDate ? 1 : a.name.localeCompare(b.name)));
     const total = items.reduce((s, i) => s + i.month!.amountCents, 0);
     const paid = items.filter((i) => i.month!.paidAt).reduce((s, i) => s + (i.month!.paidAmountCents ?? i.month!.amountCents), 0);
@@ -402,10 +406,11 @@ export async function billRoutes(app: FastifyInstance) {
   app.patch<{ Params: { id: string; month: string } }>('/api/bills/:id/months/:month', async (req) => {
     const user = requireUser(req);
     const { b, bm } = await loadMonth(user, req.params.id, req.params.month);
-    const body = z.object({ amountCents: cents, version: z.number().int() }).parse(req.body);
+    const body = z.object({ amountCents: cents, version: z.number().int(), auto: z.boolean().optional() }).parse(req.body);
+    // auto: true volta a seguir a fatura lançada (conta de cartão); valor digitado fica fixo.
     const [u] = await db
       .update(billMonths)
-      .set({ amountCents: body.amountCents, version: body.version + 1, updatedAt: new Date() })
+      .set({ amountCents: body.amountCents, manualAmount: !body.auto, version: body.version + 1, updatedAt: new Date() })
       .where(and(eq(billMonths.id, bm.id), eq(billMonths.version, body.version)))
       .returning();
     if (!u) throw conflict('stale', 'Essa conta foi alterada em outro aparelho. Atualizamos a tela.');

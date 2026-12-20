@@ -3,6 +3,9 @@ import { z } from 'zod';
 import { requireUser, type SessionUser } from '../auth/sessions';
 import type { Db } from '../db/client';
 import { forecast } from '../lib/forecast';
+import { parcelIn } from '../lib/finance';
+import { and, inArray, isNull } from 'drizzle-orm';
+import { expenses as expensesTable } from '../db/schema';
 import { chargesBetween, visibleSubscriptions } from './subscriptions';
 import { brl } from '../lib/money';
 import { MONTH_RE, addMonths, spMonth, spToday } from '../lib/time';
@@ -220,6 +223,33 @@ export async function dashboardRoutes(app: FastifyInstance) {
     );
     // Cartão de crédito: fatura deste mês (valor lançado em Contas, paga ou não) e
     // o que já foi lançado para a fatura do mês que vem (parcelas + compras + assinaturas).
+    // Itens da fatura atual de cada cartão, com aviso de possível duplicado.
+    const nextM = addMonths(m, 1);
+    const fromGastos = new Set(
+      purchases.length
+        ? (await db.select({ pid: expensesTable.purchaseId }).from(expensesTable).where(and(inArray(expensesTable.purchaseId, purchases.map((p) => p.id)), isNull(expensesTable.deletedAt)))).map((x) => x.pid)
+        : [],
+    );
+    const nextSubs = chargesBetween(allSubs.filter((x) => x.paymentMethod === 'credito'), subOv, `${nextM}-01`, `${nextM}-31`);
+    const itemsOf = (cardId: string) => {
+      const list: { kind: 'parcela' | 'compra' | 'assinatura'; id: string; description: string; number: number | null; of: number | null; amountCents: number; source: 'Parcelas' | 'Gastos' | 'Assinaturas'; duplicate: boolean }[] = [];
+      for (const p of purchases.filter((x) => x.cardId === cardId)) {
+        const x = parcelIn(p, nextM);
+        if (!x) continue;
+        list.push({ kind: p.installments > 1 ? 'parcela' : 'compra', id: p.id, description: p.description, number: p.installments > 1 ? x.number : null, of: p.installments > 1 ? p.installments : null, amountCents: x.amountCents, source: fromGastos.has(p.id) ? 'Gastos' : 'Parcelas', duplicate: false });
+      }
+      for (const c of nextSubs.filter((x) => x.sub.cardId === cardId)) list.push({ kind: 'assinatura', id: c.sub.id, description: c.sub.name, number: null, of: null, amountCents: c.amountCents, source: 'Assinaturas', duplicate: false });
+      // Possível duplicado: mesmo nome, ou parcelado com mesmo valor e mesmo nº de parcelas.
+      const norm = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+      for (const a of list)
+        for (const b of list) {
+          if (a === b) continue;
+          const sameName = norm(a.description) === norm(b.description) && a.amountCents === b.amountCents;
+          const sameParcel = a.kind === 'parcela' && b.kind === 'parcela' && a.amountCents === b.amountCents && a.of === b.of;
+          if (sameName || sameParcel) a.duplicate = true;
+        }
+      return list.sort((a, b) => b.amountCents - a.amountCents);
+    };
     const creditCards = cards
       .filter((c) => !c.archivedAt && (c.kind === 'cartao' || c.kind === 'terceiro'))
       .map((c) => {
@@ -237,6 +267,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
             launchedCents: now?.totalCents ?? 0,
           },
           nextMonth: {
+            items: itemsOf(c.id),
             launchedCents: next?.totalCents ?? 0,
             parcelasCents: next?.parcelasCents ?? 0,
             avulsosCents: next?.avulsosCents ?? 0,

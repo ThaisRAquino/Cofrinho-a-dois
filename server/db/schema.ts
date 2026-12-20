@@ -284,6 +284,8 @@ export const billMonths = pgTable(
     paidAt: text('paid_at'), // AAAA-MM-DD
     paidBy: uuid('paid_by').references(() => users.id),
     paidAmountCents: integer('paid_amount_cents'),
+    /** Valor digitado à mão. Conta de cartão sem isso segue a fatura lançada sozinha. */
+    manualAmount: boolean('manual_amount').notNull().default(false),
     version: integer().notNull().default(1),
     createdAt: now(),
     updatedAt: now(),

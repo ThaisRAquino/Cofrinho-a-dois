@@ -78,3 +78,12 @@ export function purchaseProgress(p: PurchaseLike & { cardId?: string }, paid: Se
   }
   return { paidCount, left: p.installments - paidCount, remainingCents };
 }
+
+/**
+ * Fatura (mês do vencimento) de uma compra num cartão. Cartão de crédito sem dia de fechamento
+ * cadastrado: a compra cai na fatura aberta, a do mês seguinte.
+ */
+export function purchaseMonthFor(date: string, card: { kind: string; closingDay: number; dueDay: number; notifyClosing: boolean }): string {
+  if ((card.kind === 'cartao' || card.kind === 'terceiro') && !card.notifyClosing) return addMonths(date.slice(0, 7), 1);
+  return invoiceMonthFor(date, card.closingDay, card.dueDay);
+}
