@@ -40,6 +40,7 @@ const REALTIME_KEYS: Record<string, string[]> = {
   cards: ['cards', 'purchases', 'dashboard'],
   expenses: ['expenses', 'cards', 'purchases', 'dashboard'],
   incomes: ['incomes', 'dashboard'],
+  subscriptions: ['subscriptions', 'expenses', 'dashboard', 'purchases'],
 };
 
 /**

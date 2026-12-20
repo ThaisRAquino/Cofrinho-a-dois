@@ -1,10 +1,11 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { bills, cards, purchases, reminders, users } from '../db/schema';
+import { bills, cards, purchases, reminders, subscriptionMonths, subscriptions, users } from '../db/schema';
+import { chargesBetween } from '../routes/subscriptions';
 import { invoicesFor } from '../routes/cards';
 import { isLinked } from '../lib/links';
 import { pushOnce, type Pusher } from '../lib/push';
-import { addMonths, dayDiff, lastDayOfMonth, spMonth, spParts, spToday } from '../lib/time';
+import { addDays, addMonths, dayDiff, lastDayOfMonth, spMonth, spParts, spToday } from '../lib/time';
 import { brl } from '../lib/money';
 import { parcelIn } from '../lib/finance';
 import { ensureMonths } from '../routes/bills';
@@ -107,6 +108,21 @@ export async function runNotifications(db: Db, pusher: Pusher, now = new Date(),
           const res = await pushOnce(db, pusher, { userId: uid, kind: 'invoice.due', ref: `${c.id}:${m}:${stage}`, msg: { title, body, url: `/parcelas?mes=${m}&cartao=${c.id}`, tag: `fatura-${c.id}-${m}` } }, log);
           if (res === 'sent') sent.push(`invoice:${c.id}:${m}:${stage}:${uid}`);
         }
+      }
+    }
+
+    // 5) Assinaturas: aviso gentil antes da cobrança
+    const allSubs = await db.select().from(subscriptions).where(eq(subscriptions.status, 'ativa'));
+    const subOv = allSubs.length ? await db.select().from(subscriptionMonths).where(inArray(subscriptionMonths.subscriptionId, allSubs.map((x) => x.id))) : [];
+    for (const sc of chargesBetween(allSubs, subOv, today, addDays(today, 15))) {
+      const left = dayDiff(today, sc.date);
+      if (left <= 0 || left > sc.sub.remindDaysBefore) continue;
+      const cardName = sc.sub.cardId ? allCards.find((c) => c.id === sc.sub.cardId)?.name : null;
+      const title = left === 1 ? `${sc.sub.name} cobra amanhã` : `${sc.sub.name} cobra em ${left} dias`;
+      const body = `${brl(sc.amountCents)}${cardName ? ` no cartão ${cardName}` : ''}. Se vier diferente, ajuste o valor deste mês em Gastos > Assinaturas.`;
+      for (const uid of await recipients(db, sc.sub.coupleId, sc.sub.ownerId, sc.sub.shared)) {
+        const res = await pushOnce(db, pusher, { userId: uid, kind: 'subscription.charge', ref: `${sc.sub.id}:${sc.month}`, msg: { title, body, url: '/assinaturas', tag: `assinatura-${sc.sub.id}` } }, log);
+        if (res === 'sent') sent.push(`subscription:${sc.sub.id}:${sc.month}:${uid}`);
       }
     }
 

@@ -526,6 +526,51 @@ export const incomes = pgTable(
   (t) => [uniqueIndex('incomes_series_month_uq').on(t.seriesId, t.month), index('incomes_couple_month_idx').on(t.coupleId, t.month)],
 );
 
+/** Assinaturas mensais (Netflix, Spotify...): repetem todo mês até pausar/cancelar. Não são parcelamento nem gasto avulso. */
+export const subscriptions = pgTable(
+  'subscriptions',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    coupleId: uuid('couple_id')
+      .notNull()
+      .references(() => couples.id),
+    ownerId: uuid('owner_id')
+      .notNull()
+      .references(() => users.id),
+    name: text().notNull(),
+    amountCents: integer('amount_cents').notNull(),
+    chargeDay: integer('charge_day').notNull(),
+    paymentMethod: text('payment_method').notNull().default('credito'),
+    cardId: uuid('card_id'),
+    category: text().notNull().default('assinaturas'),
+    shared: boolean().notNull().default(false),
+    status: text().notNull().default('ativa'), // ativa | pausada | cancelada
+    startMonth: text('start_month').notNull(),
+    endMonth: text('end_month'), // último mês cobrado (cancelada)
+    pausedFrom: text('paused_from'), // pausada a partir deste mês
+    remindDaysBefore: integer('remind_days_before').notNull().default(2),
+    version: integer().notNull().default(1),
+    createdAt: now(),
+    updatedAt: now(),
+  },
+  (t) => [index('subscriptions_couple_idx').on(t.coupleId)],
+);
+
+/** Ajuste de um mês da assinatura (valor diferente) ou mês pulado (pausa). Não muda os próximos. */
+export const subscriptionMonths = pgTable(
+  'subscription_months',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    subscriptionId: uuid('subscription_id')
+      .notNull()
+      .references(() => subscriptions.id),
+    month: text().notNull(),
+    amountCents: integer('amount_cents'),
+    skipped: boolean().notNull().default(false),
+  },
+  (t) => [uniqueIndex('subscription_months_uq').on(t.subscriptionId, t.month)],
+);
+
 /** Chaves do assistente: só o hash fica guardado. Pode ser revogada a qualquer momento. */
 export const apiKeys = pgTable(
   'api_keys',

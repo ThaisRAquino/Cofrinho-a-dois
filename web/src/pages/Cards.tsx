@@ -4,7 +4,7 @@ import { del, get, patch, post } from '../api';
 import { useMe } from '../hooks';
 import { Loading, toast } from '../components/Layout';
 import { Previsao, type ForecastMonth } from '../components/Balanco';
-import { Barra, brl, Cabecalho, Campo, CATEGORIAS, Erro, Escolha, Folha, mesAtual, MoneyInput, nomeMes, nomeMesCurto, QuemVe, SelectCategoria, useAcao, Vazio } from '../ui';
+import { Barra, brl, Cabecalho, Campo, CATEGORIAS, Erro, Escolha, Folha, Grupo, mesAtual, MoneyInput, nomeMes, nomeMesCurto, QuemVe, SelectCategoria, useAcao, Vazio } from '../ui';
 
 export interface Card {
   id: string;
@@ -262,10 +262,7 @@ function Parcelas({ onNovo }: { onNovo: () => void }) {
         <p className="dica-suave">Não precisa marcar nada aqui: quando a conta do cartão, do carnê ou do boleto é paga em Contas, a parcela baixa sozinha.</p>
       )}
       {grupos.map((g) => (
-        <div key={g.chave}>
-          <h2 className="grupo-titulo">
-            {g.titulo} ({g.ps.length})
-          </h2>
+        <Grupo key={g.chave} titulo={g.titulo} qtd={g.ps.length} total={g.ps.reduce((t, p) => t + (p.currentAmountCents ?? 0), 0)}>
           <ul className="itens">
             {g.ps.map((p) => {
               const c = cartaoDe(p.cardId);
@@ -293,7 +290,7 @@ function Parcelas({ onNovo }: { onNovo: () => void }) {
               );
             })}
           </ul>
-        </div>
+        </Grupo>
       ))}
       {aberta && <DetalheCompra p={aberta} card={cartaoDe(aberta.cardId)} onClose={() => setAberta(null)} />}
     </>

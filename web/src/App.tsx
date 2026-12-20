@@ -19,6 +19,7 @@ import { Reminders } from './pages/Reminders';
 import { Updates } from './pages/Updates';
 import { GoalDetail, Goals } from './pages/Goals';
 import { Cards } from './pages/Cards';
+import { Subscriptions } from './pages/Subscriptions';
 import { Expenses } from './pages/Expenses';
 import { Incomes } from './pages/Incomes';
 
@@ -65,6 +66,7 @@ export function App() {
         <Route path="/parcelas" element={<Cards />} />
         <Route path="/gastos" element={<Expenses />} />
         <Route path="/entradas" element={<Incomes />} />
+        <Route path="/assinaturas" element={<Subscriptions />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

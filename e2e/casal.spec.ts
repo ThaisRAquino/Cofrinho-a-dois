@@ -7,6 +7,9 @@ const shot = (p: Page, name: string) => (shots ? p.screenshot({ path: `${shots}/
 
 test('primeira conta, convite, perfil e tempo real entre dois celulares', async ({ browser }) => {
   const celA = await browser.newContext();
+  // Nos testes, as listas com setinha já começam abertas (o app lembra a escolha de cada pessoa).
+  const abrirListas = () => localStorage.setItem('cofrinho-grupos', JSON.stringify({ '*': true }));
+  await celA.addInitScript(abrirListas);
   const a = await celA.newPage();
   await a.goto('/');
   await expect(a).toHaveURL(/primeiro-acesso/);
@@ -34,6 +37,7 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await a.getByRole('link', { name: 'Início' }).click();
 
   const celB = await browser.newContext();
+  await celB.addInitScript(abrirListas);
   const b = await celB.newPage();
   await b.goto(link);
   await expect(b.getByText('Ana te convidou')).toBeVisible();
@@ -169,7 +173,7 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await expect(a.getByText('A conta fixa já está em Contas')).toBeVisible();
   await expect(a.locator('.item', { hasText: 'Geladeira' }).getByText('faltam 3 parcelas')).toBeVisible();
   await expect(a.locator('.item', { hasText: 'Armário da cozinha' }).getByText('faltam 8 parcelas')).toBeVisible();
-  await expect(a.getByRole('heading', { name: /Roxinho/ })).toBeVisible();
+  await expect(a.locator('summary', { hasText: 'Roxinho' })).toBeVisible();
   // Pagar a conta do carnê em Contas baixa a parcela e diz qual é a próxima
   await a.goto('/contas');
   await a.getByRole('button', { name: /Armário da cozinha/ }).click();
@@ -231,6 +235,24 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await expect(a.locator('.item', { hasText: 'Roxinho' }).getByText(/Fecha dia 25 · vence dia 5/)).toBeVisible();
   await expect(a.getByText('🔗 Conta em Contas: Roxinho')).toBeVisible();
   await shot(a, '17-cartoes');
+
+  // Assinatura em Gastos: entra no balanço por forma de pagamento
+  await a.goto('/assinaturas');
+  await a.getByRole('button', { name: '+ Assinatura' }).click();
+  await a.getByLabel('Nome').fill('Streaming');
+  await a.getByLabel('Valor previsto').fill('55,90');
+  await a.getByLabel('Dia da cobrança').fill('28');
+  await a.getByRole('button', { name: 'Cadastrar assinatura' }).click();
+  await expect(a.getByText('Assinatura cadastrada.')).toBeVisible();
+  await expect(a.locator('.item', { hasText: 'Streaming' })).toBeVisible();
+  await shot(a, '18-assinaturas');
+  await a.getByRole('link', { name: '🛒 Gastos' }).click();
+  await expect(a.getByText('Inclui R$ 55,90 de assinaturas.')).toBeVisible();
+  await a.getByRole('radio', { name: 'Ana' }).click();
+  await expect(a.getByRole('heading', { name: /Balanço de/ })).toBeVisible();
+  await a.getByRole('radio', { name: /Escolher datas/ }).click();
+  await expect(a.getByLabel('De', { exact: true })).toBeVisible();
+  await shot(a, '19-gastos-balanco');
 
   // Meta com quadradinhos; Bruninho marca um e Ana vê
   await a.goto('/metas');

@@ -2,6 +2,7 @@
 
 | Versão | O que mudou |
 | --- | --- |
+| 0.8.0 | Gastos organizados: filtro por pessoa, por mês ou por datas, balanço Pix/débito × crédito × outros no topo e listas que abrem com a setinha; aba Assinaturas (repetem todo mês, ajuste de um mês, pausar/cancelar, aviso antes da cobrança, conta fixa vira assinatura); Contas e Parcelas com listas que abrem e fecham |
 | 0.7.0 | Balanço do mês no Início e em Contas (contas fixas, cartões e gastos: pago, falta e atrasado; só meu × do casal; comparação com o mês anterior); previsão das faturas nos próximos 12 meses por cartão, com o que termina e quanto libera; adiantar e quitar parcelas; editar parcelado |
 | 0.6.0 | Aba Parcelas no menu: cadastro único (cartão só com o nome; carnê/boleto com vencimento já cria a conta fixa), resumo de quanto falta e alertas de parcelas acabando; pagar a conta em Contas baixa a parcela e mostra qual é a próxima; aba Cartões só para fechamento, com aviso no celular antes de fechar; conta fixa pode ser marcada como fatura, carnê ou boleto parcelado |
 | 0.5.0 | Parcelas em carnê/boleto e em cartão de outra pessoa; assistente pode cadastrar e corrigir contas, cartões, parcelamentos, metas e lembretes, com importação em lote, sem duplicar e sem apagar; histórico "Só do assistente" |

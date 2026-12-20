@@ -302,6 +302,50 @@ describe('balanço do mês e previsão de parcelas', () => {
   });
 });
 
+describe('assinaturas', () => {
+  it('repete todo mês, entra nos gastos e na previsão do cartão sem contar duas vezes; ajusta um mês; pausa e cancela sem apagar', async () => {
+    const { a, b } = await createCouple(ctx);
+    await a.post('/api/bills', { name: 'Nubank', amountCents: 100000, dueDay: 10, startMonth: M });
+    const card = (await a.post('/api/cards', { name: 'Nubank', closingDay: 3, dueDay: 10 })).json().id;
+    const r = await a.post('/api/subscriptions', { name: 'Netflix', amountCents: 5590, chargeDay: 1, cardId: card, shared: true });
+    expect(r.statusCode).toBe(201);
+    const sp = (await a.post('/api/subscriptions', { name: 'Spotify', amountCents: 2190, chargeDay: 1, paymentMethod: 'pix' })).json();
+    // gastos do mês: assinaturas aparecem e o crédito fica separado
+    const g = (await a.get(`/api/expenses?month=${M}`)).json();
+    expect(g.subscriptions).toHaveLength(2);
+    expect(g.totals).toMatchObject({ subscriptionsCents: 7780, creditCents: 5590, pixDebitoCents: 2190 });
+    // o outro vê só a do casal
+    expect((await b.get(`/api/expenses?month=${M}`)).json().subscriptions).toHaveLength(1);
+    // balanço: a do cartão já está na conta do cartão; a do Pix soma
+    const d = (await a.get(`/api/dashboard?month=${M}`)).json();
+    expect(d.balance.assinaturas).toMatchObject({ totalCents: 7780, creditCents: 5590, outsideCents: 2190 });
+    expect(d.balance.totalCents).toBe(102190);
+    expect(d.forecast[1].assinaturasCents).toBe(5590);
+    // ajustar só um mês
+    await a.put(`/api/subscriptions/${r.json().id}/months/${addMonths(M, 1)}`, { amountCents: 5990 });
+    const l = (await a.get(`/api/subscriptions?month=${addMonths(M, 1)}`)).json();
+    expect(l.items.find((i: any) => i.name === 'Netflix').month).toMatchObject({ amountCents: 5990, adjusted: true });
+    expect((await a.get(`/api/subscriptions?month=${addMonths(M, 2)}`)).json().items.find((i: any) => i.name === 'Netflix').month.amountCents).toBe(5590);
+    // cancelar: sai dos próximos meses, continua no histórico
+    await a.post(`/api/subscriptions/${sp.id}/cancel`, {});
+    expect((await a.get(`/api/subscriptions?month=${addMonths(M, 1)}`)).json().items.find((i: any) => i.name === 'Spotify').month).toBeNull();
+    expect((await a.get(`/api/subscriptions?month=${M}`)).json().items.find((i: any) => i.name === 'Spotify').status).toBe('cancelada');
+  });
+
+  it('conta fixa vira assinatura a partir do mês que vem, sem duplicar o mês atual', async () => {
+    const { a } = await createCouple(ctx);
+    const card = (await a.post('/api/cards', { name: 'Inter', closingDay: 3, dueDay: 10 })).json().id;
+    const bill = (await a.post('/api/bills', { name: 'Claude', amountCents: 11000, dueDay: 5, startMonth: M })).json();
+    await a.post(`/api/bills/${bill.id}/months/${M}/pay`, {});
+    const r = await a.post(`/api/bills/${bill.id}/to-subscription`, { cardId: card });
+    expect(r.statusCode).toBe(201);
+    expect((await a.get(`/api/bills?month=${M}`)).json().items.map((i: any) => i.name)).toContain('Claude');
+    expect((await a.get(`/api/bills?month=${addMonths(M, 1)}`)).json().items.map((i: any) => i.name)).not.toContain('Claude');
+    expect((await a.get(`/api/subscriptions?month=${M}`)).json().items[0].month).toBeNull();
+    expect((await a.get(`/api/subscriptions?month=${addMonths(M, 1)}`)).json().items[0].month.amountCents).toBe(11000);
+  });
+});
+
 describe('entradas', () => {
   it('salário que repete aparece no mês seguinte uma vez só; o outro vê só as do casal', async () => {
     const { a, b, userA } = await createCouple(ctx);

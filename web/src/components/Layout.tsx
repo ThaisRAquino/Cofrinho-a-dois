@@ -62,7 +62,7 @@ export function Layout() {
           <span className="icone" aria-hidden>💳</span>
           Parcelas
         </NavLink>
-        <NavLink to="/gastos" className={({ isActive }) => (isActive || location.pathname === '/entradas' ? 'ativo' : '')}>
+        <NavLink to="/gastos" className={({ isActive }) => (isActive || location.pathname === '/entradas' || location.pathname === '/assinaturas' ? 'ativo' : '')}>
           <span className="icone" aria-hidden>🛒</span>
           Gastos
         </NavLink>

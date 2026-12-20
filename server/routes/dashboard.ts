@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireUser, type SessionUser } from '../auth/sessions';
 import type { Db } from '../db/client';
 import { forecast } from '../lib/forecast';
+import { chargesBetween, visibleSubscriptions } from './subscriptions';
 import { brl } from '../lib/money';
 import { MONTH_RE, addMonths, spMonth, spToday } from '../lib/time';
 import { ensureMonths, statusOf, visibleBills } from './bills';
@@ -18,9 +19,7 @@ export function monthMessage(incomeCents: number, outCents: number, overdue: num
     return { tone: 'alerta', text: `${overdue === 1 ? 'Há 1 conta atrasada' : `Há ${overdue} contas atrasadas`}. Priorize o pagamento para evitar juros.` };
   }
   if (incomeCents === 0) {
-    return outCents > 0
-      ? { tone: 'neutro', text: 'Cadastre as entradas do mês para comparar com as saídas.' }
-      : { tone: 'neutro', text: 'Comece cadastrando entradas, contas e gastos do mês.' };
+    return outCents > 0 ? { tone: 'neutro', text: 'Cadastre as entradas do mês para comparar com as saídas.' } : { tone: 'neutro', text: 'Comece cadastrando entradas, contas e gastos do mês.' };
   }
   const diff = incomeCents - outCents;
   const pct = Math.round((outCents / incomeCents) * 100);
@@ -77,6 +76,16 @@ export async function monthBalance(db: Db, user: SessionUser, m: string, today =
   const [from, to] = monthRange(m);
   const exps = (await visibleExpenses(db, user, from, to)).filter((e) => e.paymentMethod !== 'credito');
   const avulsos = { totalCents: exps.reduce((s, e) => s + e.amountCents, 0), count: exps.length };
+  // Assinaturas: no crédito já estão na conta do cartão; fora do cartão somam aqui.
+  const { subs, overrides } = await visibleSubscriptions(db, user);
+  const subCh = chargesBetween(subs, overrides, from, to);
+  const subsOutside = subCh.filter((c) => c.sub.paymentMethod !== 'credito');
+  const assinaturas = {
+    totalCents: subCh.reduce((s, c) => s + c.amountCents, 0),
+    creditCents: subCh.filter((c) => c.sub.paymentMethod === 'credito').reduce((s, c) => s + c.amountCents, 0),
+    outsideCents: subsOutside.reduce((s, c) => s + c.amountCents, 0),
+    count: subCh.length,
+  };
 
   // Por quem vê: só meu (cadeado) × do casal. O individual do outro nunca aparece aqui.
   const scope = { meuCents: 0, casalCents: 0 };
@@ -87,10 +96,11 @@ export async function monthBalance(db: Db, user: SessionUser, m: string, today =
   for (const r of rows) add(r.b, r.bm.paidAt ? paidOf(r) : r.bm.amountCents);
   for (const i of looseInv) add(i, i.totalCents);
   for (const e of exps) add(e, e.amountCents);
+  for (const c of subsOutside) add(c.sub, c.amountCents);
 
-  const totalCents = fixas.totalCents + cartoes.totalCents + carnes.totalCents + avulsos.totalCents;
-  const paidCents = fixas.paidCents + cartoes.paidCents + carnes.paidCents + avulsos.totalCents;
-  return { month: m, fixas, cartoes, carnes, avulsos, totalCents, paidCents, pendingCents: totalCents - paidCents, byScope: scope };
+  const totalCents = fixas.totalCents + cartoes.totalCents + carnes.totalCents + avulsos.totalCents + assinaturas.outsideCents;
+  const paidCents = fixas.paidCents + cartoes.paidCents + carnes.paidCents + avulsos.totalCents + subsOutside.filter((c) => c.date <= today).reduce((s, c) => s + c.amountCents, 0);
+  return { month: m, fixas, cartoes, carnes, avulsos, assinaturas, totalCents, paidCents, pendingCents: totalCents - paidCents, byScope: scope };
 }
 
 export async function dashboardRoutes(app: FastifyInstance) {
@@ -133,7 +143,10 @@ export async function dashboardRoutes(app: FastifyInstance) {
     const counted = invoices.filter((i) => !i.inBills);
     const invoiceTotal = counted.reduce((s, i) => s + i.totalCents, 0);
     const invoicePaid = counted.filter((i) => i.paidAt).reduce((s, i) => s + i.totalCents, 0);
-    const paidSet = await paidInvoiceSet(db, cards.map((c) => c.id));
+    const paidSet = await paidInvoiceSet(
+      db,
+      cards.map((c) => c.id),
+    );
 
     // Gastos fora do cartão (crédito conta só pela fatura, nunca em dobro)
     const [from, to] = monthRange(m);
@@ -157,11 +170,25 @@ export async function dashboardRoutes(app: FastifyInstance) {
     const endingSoon = purchases
       .map((p) => ({ ...purchaseView(p, m, paidSet), cardName: cards.find((c) => c.id === p.cardId)?.name ?? '' }))
       .filter((p) => !p.finished && p.installments > 1 && (p.lastMonth === m || p.lastMonth === addMonths(m, 1)))
-      .map((p) => ({ id: p.id, description: p.description, cardName: p.cardName, lastMonth: p.lastMonth, currentNumber: p.currentNumber, installments: p.installments, amountCents: p.currentAmountCents, monthsLeft: p.monthsLeft }));
+      .map((p) => ({
+        id: p.id,
+        description: p.description,
+        cardName: p.cardName,
+        lastMonth: p.lastMonth,
+        currentNumber: p.currentNumber,
+        installments: p.installments,
+        amountCents: p.currentAmountCents,
+        monthsLeft: p.monthsLeft,
+      }));
     const activeInstallments = purchases.filter((p) => p.installments > 1 && purchaseView(p, m).currentNumber !== null).length;
 
     // Metas
-    const goals = (await goalSummaries(db, (await visibleGoals(db, user)).filter((g) => !g.archivedAt))).map((g) => ({
+    const goals = (
+      await goalSummaries(
+        db,
+        (await visibleGoals(db, user)).filter((g) => !g.archivedAt),
+      )
+    ).map((g) => ({
       id: g.id,
       name: g.name,
       emoji: g.emoji,
@@ -177,7 +204,20 @@ export async function dashboardRoutes(app: FastifyInstance) {
     const diffCents = balance.totalCents - prev.totalCents;
     const vsPrevious = { month: prev.month, totalCents: prev.totalCents, diffCents, diffPct: prev.totalCents ? Math.round((diffCents / prev.totalCents) * 1000) / 10 : null };
     // Previsão das faturas nos próximos 12 meses (parcelas × à vista no crédito)
-    const forecastMonths = forecast(cards.filter((c) => !c.archivedAt), purchases, m, 12);
+    const { subs: allSubs, overrides: subOv } = await visibleSubscriptions(db, user);
+    const subForecast = chargesBetween(
+      allSubs.filter((x) => x.paymentMethod === 'credito'),
+      subOv,
+      `${m}-01`,
+      `${addMonths(m, 11)}-31`,
+    ).map((c) => ({ cardId: c.sub.cardId, month: c.month, amountCents: c.amountCents }));
+    const forecastMonths = forecast(
+      cards.filter((c) => !c.archivedAt),
+      purchases,
+      m,
+      12,
+      subForecast,
+    );
     return {
       month: m,
       today,

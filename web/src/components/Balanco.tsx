@@ -7,6 +7,7 @@ export interface Balance {
   cartoes: { totalCents: number; paidCents: number; pendingCents: number; overdueCents: number; items: { billId: string; name: string; amountCents: number; paid: boolean; dueDate: string }[] };
   carnes: { totalCents: number; paidCents: number };
   avulsos: { totalCents: number; count: number };
+  assinaturas: { totalCents: number; creditCents: number; outsideCents: number; count: number };
   totalCents: number;
   paidCents: number;
   pendingCents: number;
@@ -22,6 +23,7 @@ export interface ForecastMonth {
   month: string;
   parcelasCents: number;
   avulsosCents: number;
+  assinaturasCents: number;
   totalCents: number;
   byCard: { cardId: string; cardName: string; kind: string; parcelasCents: number; avulsosCents: number; totalCents: number }[];
   ending: { purchaseId: string; description: string; cardName: string; amountCents: number }[];
@@ -60,6 +62,17 @@ export function Balanco({ b, vs, temParceiro }: { b: Balance; vs?: VsPrevious; t
             </small>
           </span>
         </div>
+        {b.assinaturas.totalCents > 0 && (
+          <div className="balanco-linha">
+            <b>🔁 Assinaturas</b>
+            <span>
+              {brl(b.assinaturas.totalCents)}{' '}
+              <small className="dica-suave">
+                {b.assinaturas.creditCents > 0 ? `(${brl(b.assinaturas.creditCents)} no cartão, já dentro da conta do cartão)` : ''}
+              </small>
+            </span>
+          </div>
+        )}
       </div>
       {temParceiro && (
         <div className="resumo" style={{ gridTemplateColumns: '1fr 1fr', margin: '10px 0 0' }}>

@@ -33,6 +33,7 @@ import { goalRoutes } from './routes/goals';
 import { cardRoutes } from './routes/cards';
 import { expenseRoutes, expenseVisible } from './routes/expenses';
 import { incomeRoutes } from './routes/incomes';
+import { subscriptionRoutes } from './routes/subscriptions';
 import { dashboardRoutes } from './routes/dashboard';
 import { assistantRoutes } from './routes/assistant';
 import { memoryPusher, type Pusher } from './lib/push';
@@ -261,6 +262,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(cardRoutes);
   await app.register(expenseRoutes);
   await app.register(incomeRoutes);
+  await app.register(subscriptionRoutes);
   await app.register(dashboardRoutes);
   await app.register(assistantRoutes);
 

@@ -11,7 +11,10 @@ export const brl = (cents: number) => fmtBRL.format(cents / 100);
 
 /** "1.234,56" → 123456 centavos. */
 export function parseMoney(s: string): number | null {
-  const clean = s.replace(/[^\d,.-]/g, '').replace(/\./g, '').replace(',', '.');
+  const clean = s
+    .replace(/[^\d,.-]/g, '')
+    .replace(/\./g, '')
+    .replace(',', '.');
   if (!clean) return null;
   const n = Number(clean);
   return Number.isFinite(n) ? Math.round(n * 100) : null;
@@ -330,10 +333,7 @@ export function Anexos({ kind, refId, items, keys, rotulo = 'comprovante' }: { k
   async function enviar(f?: File) {
     if (!f) return;
     if (f.size > 15 * 1024 * 1024) return run(async () => Promise.reject(new ApiError(400, 'too_large', 'Arquivo grande demais (máx. 15 MB).')));
-    await run(
-      () => enviarAnexo(kind, refId, f),
-      { ok: 'Arquivo anexado.', keys },
-    );
+    await run(() => enviarAnexo(kind, refId, f), { ok: 'Arquivo anexado.', keys });
     if (input.current) input.current.value = '';
   }
   return (
@@ -343,12 +343,7 @@ export function Anexos({ kind, refId, items, keys, rotulo = 'comprovante' }: { k
           <a href={`/api/attachments/${a.id}/file`} target="_blank" rel="noopener">
             {a.contentType.startsWith('image/') ? <img src={`/api/attachments/${a.id}/file`} alt={`Foto do ${rotulo}`} loading="lazy" /> : <span className="pdf">📄 PDF</span>}
           </a>
-          <button
-            type="button"
-            className="botao-link"
-            disabled={busy}
-            onClick={() => confirm(`Remover este ${rotulo}?`) && run(() => del(`/api/attachments/${a.id}`), { keys })}
-          >
+          <button type="button" className="botao-link" disabled={busy} onClick={() => confirm(`Remover este ${rotulo}?`) && run(() => del(`/api/attachments/${a.id}`), { keys })}>
             remover
           </button>
         </div>
@@ -391,5 +386,44 @@ export function Cabecalho({ titulo, sub, acao }: { titulo: string; sub?: ReactNo
       </div>
       {acao}
     </header>
+  );
+}
+
+/** Lista que abre e fecha com a setinha: mostra só o título, a quantidade e o total até tocar. Lembra se ficou aberta. */
+const GRUPOS_KEY = 'cofrinho-grupos';
+function grupoAberto(id: string, padrao: boolean) {
+  try {
+    const g = JSON.parse(localStorage.getItem(GRUPOS_KEY) ?? '{}') as Record<string, boolean>;
+    return g[id] ?? g['*'] ?? padrao;
+  } catch {
+    return padrao;
+  }
+}
+function lembrarGrupo(id: string, aberto: boolean) {
+  try {
+    const g = JSON.parse(localStorage.getItem(GRUPOS_KEY) ?? '{}') as Record<string, boolean>;
+    g[id] = aberto;
+    localStorage.setItem(GRUPOS_KEY, JSON.stringify(g));
+  } catch {
+    /* sem armazenamento: só não lembra */
+  }
+}
+
+export function Grupo({ titulo, qtd, total, tom, aberto, id, children }: { titulo: ReactNode; qtd?: number; total?: number; tom?: 'alerta' | 'ok'; aberto?: boolean; id?: string; children: ReactNode }) {
+  const chave = id ?? (typeof titulo === 'string' ? titulo : '');
+  const [open] = useState(() => grupoAberto(chave, !!aberto));
+  return (
+    <details className={`grupo ${tom ?? ''}`} open={open} onToggle={(e) => lembrarGrupo(chave, (e.currentTarget as HTMLDetailsElement).open)}>
+      <summary>
+        <span className="grupo-nome">
+          {titulo} {qtd !== undefined && <small>({qtd})</small>}
+        </span>
+        {total !== undefined && <b>{brl(total)}</b>}
+        <span className="seta" aria-hidden>
+          ▾
+        </span>
+      </summary>
+      <div className="grupo-corpo">{children}</div>
+    </details>
   );
 }

@@ -1435,3 +1435,49 @@ details > summary.botao-link {
 .previsao-fim {
   color: var(--sucesso);
 }
+
+/* Grupos que abrem e fecham (setinha) */
+.grupo {
+  border: 1px solid var(--borda);
+  border-radius: 16px;
+  background: var(--superficie);
+  margin: 10px 0;
+  overflow: hidden;
+}
+.grupo > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  min-height: 52px;
+  cursor: pointer;
+  font-weight: 700;
+}
+.grupo > summary::-webkit-details-marker {
+  display: none;
+}
+.grupo-nome {
+  flex: 1;
+  min-width: 0;
+}
+.grupo-nome small {
+  color: var(--texto-suave);
+  font-weight: 500;
+}
+.grupo .seta {
+  transition: transform 0.2s;
+  color: var(--texto-suave);
+}
+.grupo[open] .seta {
+  transform: rotate(180deg);
+}
+.grupo-corpo {
+  padding: 0 10px 10px;
+}
+.grupo.alerta > summary {
+  color: var(--erro);
+}
+.grupo.ok > summary b {
+  color: var(--sucesso);
+}

@@ -7,6 +7,7 @@ import { Loading, toast } from '../components/Layout';
 import { ICONE_TIPO, useCards } from './Cards';
 import { Balanco, type Balance, type VsPrevious } from '../components/Balanco';
 import {
+  Grupo,
   Anexos,
   brl,
   Cabecalho,
@@ -142,7 +143,6 @@ export function Bills() {
         }
       />
       <SeletorMes mes={mes} onChange={setMes} />
-      {painel.data && <Balanco b={painel.data.balance} vs={painel.data.vsPrevious} temParceiro={!!me.partner} />}
       {q.isLoading && <Loading />}
       {data && (
         <>
@@ -160,15 +160,23 @@ export function Bills() {
               <b>{brl(data.totals.pendingCents)}</b>
             </div>
           </div>
+          {painel.data && (
+            <Grupo titulo="📊 Balanço completo do mês" total={painel.data.balance.totalCents}>
+              <Balanco b={painel.data.balance} vs={painel.data.vsPrevious} temParceiro={!!me.partner} />
+            </Grupo>
+          )}
           {data.items.length === 0 && (
             <Vazio icone="🧾">Nenhuma conta em {nomeMes(mes)}. Cadastre aluguel, luz, internet e outras contas fixas: elas se repetem todo mês e você recebe aviso no celular antes do vencimento.</Vazio>
           )}
           {grupos.map(([titulo, lista]) =>
             lista.length ? (
-              <section key={titulo}>
-                <h2 className="grupo-titulo">
-                  {titulo} ({lista.length})
-                </h2>
+              <Grupo
+                key={titulo}
+                titulo={titulo}
+                qtd={lista.length}
+                total={lista.reduce((t, b) => t + (b.month.paidAmountCents ?? b.month.amountCents), 0)}
+                tom={titulo === 'Atrasadas' ? 'alerta' : titulo === 'Pagas' ? 'ok' : undefined}
+              >
                 <ul className="itens">
                   {lista.map((b) => (
                     <li key={b.id}>
@@ -193,7 +201,7 @@ export function Bills() {
                     </li>
                   ))}
                 </ul>
-              </section>
+              </Grupo>
             ) : null,
           )}
           {data.archived.length > 0 && <Arquivadas items={data.archived} />}
@@ -369,6 +377,7 @@ function Detalhe({ b, mes, onClose, onEdit }: { b: BillItem; mes: string; onClos
             </div>
           </details>
         )}
+        {!b.cardId && <VirarAssinatura b={b} onDone={onClose} />}
         <div className="linha-botoes">
           <button type="button" className="botao secundario" onClick={onEdit}>
             Editar conta
@@ -391,6 +400,51 @@ function Detalhe({ b, mes, onClose, onEdit }: { b: BillItem; mes: string; onClos
         </div>
       </div>
     </Folha>
+  );
+}
+
+/** Conta que na verdade é assinatura (ex.: Claude): vira assinatura a partir do mês que vem, sem duplicar este mês. */
+function VirarAssinatura({ b, onDone }: { b: BillItem; onDone: () => void }) {
+  const cartoes = useCards().data?.cards.filter((c) => !c.archived && (c.kind === 'cartao' || c.kind === 'terceiro')) ?? [];
+  const [cardId, setCardId] = useState('');
+  const { busy, erro, run } = useAcao();
+  const card = cardId || cartoes[0]?.id || '';
+  return (
+    <details>
+      <summary className="botao-link">🔁 Transformar em assinatura</summary>
+      <div className="cartao suave">
+        <p className="dica-suave" style={{ marginTop: 0 }}>
+          A partir do mês que vem ela sai de Contas e vira assinatura em Gastos. Este mês continua aqui como está, sem contar duas vezes.
+        </p>
+        {cartoes.length > 0 ? (
+          <Campo id="vac" label="Cobrada em qual cartão?">
+            <select id="vac" value={card} onChange={(e) => setCardId(e.target.value)}>
+              {cartoes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  💳 {c.name}
+                </option>
+              ))}
+            </select>
+          </Campo>
+        ) : (
+          <p className="dica-suave">Cadastre o cartão em Parcelas &gt; Cartões antes.</p>
+        )}
+        <Erro msg={erro} />
+        <button
+          type="button"
+          className="botao secundario"
+          disabled={busy || !card}
+          onClick={async () => {
+            if (
+              await run(() => post(`/api/bills/${b.id}/to-subscription`, { paymentMethod: 'credito', cardId: card }), { ok: 'Virou assinatura a partir do mês que vem.', keys: [...KEYS, ['subscriptions'], ['expenses']] })
+            )
+              onDone();
+          }}
+        >
+          Transformar
+        </button>
+      </div>
+    </details>
   );
 }
 

@@ -20,6 +20,8 @@ Crie em **Perfil > Assistente** (pede a senha; a chave aparece uma vez). Guarde 
 | --- | --- |
 | Conferir conexão e permissões | `GET /api/assistant/me` |
 | Resumo de um mês (balanço, comparação com o mês anterior, previsão 12 meses) | `GET /api/dashboard?month=2027-01` |
+| Assinaturas do mês (valor, próxima cobrança, totais por pessoa e por cartão) | `GET /api/subscriptions?month=2027-01` |
+| Gastos de um período (com assinaturas e totais Pix/débito × crédito × outros) | `GET /api/expenses?from=2026-12-01&to=2026-12-19` |
 | Previsão das faturas mês a mês (parcelas × à vista no crédito, por cartão, o que termina e quanto libera) | `GET /api/forecast?month=2027-01&months=12` |
 | Contas do mês | `GET /api/bills?month=2027-01` |
 | Cartões/carnês e faturas do mês | `GET /api/cards?month=2027-01` |
@@ -43,6 +45,12 @@ Crie em **Perfil > Assistente** (pede a senha; a chave aparece uma vez). Guarde 
 Opcionais: `endMonth` (último mês), `paymentMethod` (`pix`, `boleto`, `debito`, `debito_automatico`, `credito`, `dinheiro`, `transferencia`), `remindDaysBefore` (0–15).
 
 Conta que paga uma fatura ou carnê: use o **mesmo nome** do cartão/carnê (liga sozinho) ou mande `"cardId":"<id do cartão>"`. Pagar a conta dá baixa na fatura do mês e as parcelas diminuem sozinhas; não conta em dobro.
+
+**Assinatura mensal** `POST /api/subscriptions`
+```json
+{"name":"Netflix","amountCents":5590,"chargeDay":5,"paymentMethod":"credito","cardId":"<id do cartão>","category":"assinaturas","shared":true}
+```
+Repete todo mês. Valor diferente só num mês: `PUT /api/subscriptions/{id}/months/2027-01` com `{"amountCents":5990}`. Pausar, voltar ou cancelar: `POST /api/subscriptions/{id}/pause`, `/resume` ou `/cancel` (nada do histórico é apagado). No crédito, ela faz parte da fatura e não entra de novo em Contas.
 
 **Adiantar ou quitar parcelas** `POST /api/purchases/{id}/prepay` com `{"count":1}` (adianta as últimas), `{"all":true}` (quita) ou `{"count":-1}` (desfaz). A resposta traz `freedCents`, quanto saiu das próximas faturas.
 

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { and, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm';
 import { attachments, cards, expenses, purchases } from '../db/schema';
 import type { Db } from '../db/client';
+import { chargesBetween, visibleSubscriptions } from './subscriptions';
 import { requireUser, type SessionUser } from '../auth/sessions';
 import { actorOf } from '../auth/apiKeys';
 import { badRequest, conflict, notFound } from '../errors';
@@ -32,15 +33,7 @@ export function visibleExpenses(db: Db, user: SessionUser, from: string, to: str
   return db
     .select()
     .from(expenses)
-    .where(
-      and(
-        eq(expenses.coupleId, user.coupleId),
-        or(eq(expenses.ownerId, user.id), eq(expenses.shared, true)),
-        isNull(expenses.deletedAt),
-        gte(expenses.date, from),
-        lte(expenses.date, to),
-      ),
-    );
+    .where(and(eq(expenses.coupleId, user.coupleId), or(eq(expenses.ownerId, user.id), eq(expenses.shared, true)), isNull(expenses.deletedAt), gte(expenses.date, from), lte(expenses.date, to)));
 }
 
 export const monthRange = (m: string) => [`${m}-01`, `${m}-${String(lastDayOfMonth(m)).padStart(2, '0')}`] as const;
@@ -61,19 +54,27 @@ export async function expenseRoutes(app: FastifyInstance) {
 
   app.get('/api/expenses', async (req) => {
     const user = requireUser(req);
-    const q = z.object({ month: z.string().regex(MONTH_RE).optional() }).parse(req.query);
+    const q = z.object({ month: z.string().regex(MONTH_RE).optional(), from: z.string().regex(DATE_RE).optional(), to: z.string().regex(DATE_RE).optional() }).parse(req.query);
     const m = q.month ?? spMonth();
-    const [from, to] = monthRange(m);
+    // Período livre (de/até) ou o mês inteiro.
+    const [from, to] = q.from && q.to ? (q.from <= q.to ? [q.from, q.to] : [q.to, q.from]) : monthRange(m);
     const rows = await visibleExpenses(db, user, from, to);
     const pIds = rows.map((r) => r.purchaseId).filter(Boolean) as string[];
-    const ps = pIds.length
-      ? await db.select({ p: purchases, cardName: cards.name }).from(purchases).innerJoin(cards, eq(cards.id, purchases.cardId)).where(inArray(purchases.id, pIds))
-      : [];
+    const ps = pIds.length ? await db.select({ p: purchases, cardName: cards.name }).from(purchases).innerJoin(cards, eq(cards.id, purchases.cardId)).where(inArray(purchases.id, pIds)) : [];
     const files = rows.length
       ? await db
           .select()
           .from(attachments)
-          .where(and(eq(attachments.kind, 'expense'), inArray(attachments.refId, rows.map((r) => r.id)), isNull(attachments.deletedAt)))
+          .where(
+            and(
+              eq(attachments.kind, 'expense'),
+              inArray(
+                attachments.refId,
+                rows.map((r) => r.id),
+              ),
+              isNull(attachments.deletedAt),
+            ),
+          )
       : [];
     const items = rows
       .sort((a, b) => (a.date === b.date ? +b.createdAt - +a.createdAt : a.date < b.date ? 1 : -1))
@@ -95,17 +96,42 @@ export async function expenseRoutes(app: FastifyInstance) {
           attachments: files.filter((f) => f.refId === e.id).map((f) => ({ id: f.id, name: f.name, contentType: f.contentType, size: f.size })),
         };
       });
-    const credit = items.filter((i) => i.paymentMethod === 'credito');
-    const outside = items.filter((i) => i.paymentMethod !== 'credito');
     const byCategory: Record<string, number> = {};
     for (const i of items) byCategory[i.category] = (byCategory[i.category] ?? 0) + i.amountCents;
+    // Assinaturas cobradas no período: entram no balanço dos gastos (no crédito, pela fatura).
+    const { subs, overrides } = await visibleSubscriptions(db, user);
+    const cardNames = new Map((await db.select({ id: cards.id, name: cards.name }).from(cards).where(eq(cards.coupleId, user.coupleId))).map((c) => [c.id, c.name]));
+    const subCharges = chargesBetween(subs, overrides, from, to).map((c) => ({
+      subscriptionId: c.sub.id,
+      name: c.sub.name,
+      date: c.date,
+      amountCents: c.amountCents,
+      paymentMethod: c.sub.paymentMethod,
+      cardName: c.sub.cardId ? (cardNames.get(c.sub.cardId) ?? null) : null,
+      ownerId: c.sub.ownerId,
+      shared: c.sub.shared,
+      category: c.sub.category,
+    }));
+    for (const c of subCharges) byCategory[c.category] = (byCategory[c.category] ?? 0) + c.amountCents;
+    const all = [...items.map((i) => ({ m: i.paymentMethod, v: i.amountCents, o: i.ownerId })), ...subCharges.map((c) => ({ m: c.paymentMethod, v: c.amountCents, o: c.ownerId }))];
+    const sum = (f: (x: (typeof all)[number]) => boolean) => all.filter(f).reduce((s, x) => s + x.v, 0);
+    const byPerson: Record<string, number> = {};
+    for (const x of all) byPerson[x.o] = (byPerson[x.o] ?? 0) + x.v;
     return {
       month: m,
+      from,
+      to,
       items,
+      subscriptions: subCharges,
       totals: {
-        totalCents: items.reduce((s, i) => s + i.amountCents, 0),
-        outsideCardCents: outside.reduce((s, i) => s + i.amountCents, 0),
-        creditCents: credit.reduce((s, i) => s + i.amountCents, 0),
+        totalCents: sum(() => true),
+        outsideCardCents: sum((x) => x.m !== 'credito'),
+        creditCents: sum((x) => x.m === 'credito'),
+        pixDebitoCents: sum((x) => x.m === 'pix' || x.m === 'debito' || x.m === 'debito_automatico'),
+        outrosCents: sum((x) => x.m === 'dinheiro' || x.m === 'boleto' || x.m === 'transferencia'),
+        subscriptionsCents: subCharges.reduce((s, c) => s + c.amountCents, 0),
+        expensesCents: items.reduce((s, i) => s + i.amountCents, 0),
+        byPerson,
         byCategory,
       },
     };

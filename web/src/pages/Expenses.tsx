@@ -18,6 +18,7 @@ import {
   Escolha,
   Folha,
   FORMAS,
+  Grupo,
   hojeSP,
   MoneyInput,
   nomeMes,
@@ -48,6 +49,8 @@ interface Expense {
 }
 interface ExpensesResponse {
   month: string;
+  from: string;
+  to: string;
   items: Expense[];
   totals: { totalCents: number; outsideCardCents: number; creditCents: number; byCategory: Record<string, number> };
 }
@@ -59,6 +62,9 @@ export function AbasDinheiro() {
       <NavLink to="/gastos" className={({ isActive }) => (isActive ? 'ativo' : '')}>
         🛒 Gastos
       </NavLink>
+      <NavLink to="/assinaturas" className={({ isActive }) => (isActive ? 'ativo' : '')}>
+        🔁 Assinaturas
+      </NavLink>
       <NavLink to="/entradas" className={({ isActive }) => (isActive ? 'ativo' : '')}>
         💰 Entradas
       </NavLink>
@@ -66,51 +72,190 @@ export function AbasDinheiro() {
   );
 }
 
+type Periodo = 'mes' | 'datas';
+
+interface SubCharge {
+  subscriptionId: string;
+  name: string;
+  date: string;
+  amountCents: number;
+  paymentMethod: string;
+  cardName: string | null;
+  ownerId: string;
+  shared: boolean;
+  category: string;
+}
+
 export function Expenses() {
   const me = useMe().data!;
   const [mes, setMes] = useMes();
-  const q = useQuery({ queryKey: ['expenses', mes], queryFn: () => get<ExpensesResponse>(`/api/expenses?month=${mes}`) });
+  const [periodo, setPeriodo] = useState<Periodo>('mes');
+  const [de, setDe] = useState(`${mes}-01`);
+  const [ate, setAte] = useState(hojeSP());
+  const [pessoa, setPessoa] = useState<string>('todos');
+  const url = periodo === 'datas' && de && ate ? `/api/expenses?from=${de}&to=${ate}` : `/api/expenses?month=${mes}`;
+  const q = useQuery({ queryKey: ['expenses', url], queryFn: () => get<ExpensesResponse & { subscriptions: SubCharge[] }>(url) });
   const [novo, setNovo] = useState(false);
   const [aberto, setAberto] = useState<string | null>(null);
   const atual = q.data?.items.find((i) => i.id === aberto) ?? null;
-  const cats = q.data ? Object.entries(q.data.totals.byCategory).sort((a, b) => b[1] - a[1]) : [];
 
-  // Agrupa por dia
-  const dias: [string, Expense[]][] = [];
-  for (const e of q.data?.items ?? []) {
-    const last = dias[dias.length - 1];
-    if (last && last[0] === e.date) last[1].push(e);
-    else dias.push([e.date, [e]]);
+  const pessoas: [string, string][] = [['todos', 'Todos'], [me.user.id, me.user.displayName], ...(me.partner ? [[me.partner.id, me.partner.displayName] as [string, string]] : [])];
+  const daPessoa = <T extends { ownerId: string }>(l: T[]) => (pessoa === 'todos' ? l : l.filter((x) => x.ownerId === pessoa));
+  const itens = daPessoa(q.data?.items ?? []);
+  const subs = daPessoa(q.data?.subscriptions ?? []);
+  const soma = (l: { amountCents: number }[]) => l.reduce((t, x) => t + x.amountCents, 0);
+  const pixDeb = (m: string) => m === 'pix' || m === 'debito' || m === 'debito_automatico';
+  const outros = (m: string) => m === 'dinheiro' || m === 'boleto' || m === 'transferencia';
+  const totalPix = soma(itens.filter((i) => pixDeb(i.paymentMethod))) + soma(subs.filter((x) => pixDeb(x.paymentMethod)));
+  const totalCred = soma(itens.filter((i) => i.paymentMethod === 'credito')) + soma(subs.filter((x) => x.paymentMethod === 'credito'));
+  const totalOutros = soma(itens.filter((i) => outros(i.paymentMethod))) + soma(subs.filter((x) => outros(x.paymentMethod)));
+  const total = totalPix + totalCred + totalOutros;
+
+  // Crédito por cartão
+  const porCartao = new Map<string, Expense[]>();
+  for (const e of itens.filter((i) => i.paymentMethod === 'credito')) {
+    const k = e.card?.name ?? 'Cartão';
+    porCartao.set(k, [...(porCartao.get(k) ?? []), e]);
   }
+  const cats: Record<string, number> = {};
+  for (const e of itens) cats[e.category] = (cats[e.category] ?? 0) + e.amountCents;
+  for (const x of subs) cats[x.category] = (cats[x.category] ?? 0) + x.amountCents;
+  const catList = Object.entries(cats).sort((x, y) => y[1] - x[1]);
+
+  const lista = (l: Expense[]) => (
+    <ul className="itens">
+      {l.map((e) => (
+        <li key={e.id}>
+          <button type="button" className="item" onClick={() => setAberto(e.id)}>
+            <span className="ic" aria-hidden>
+              {CATEGORIAS[e.category]?.[0] ?? '📦'}
+            </span>
+            <span className="meio">
+              <b>{e.description}</b>
+              <small>
+                {e.date === hojeSP() ? 'Hoje' : diaMes(e.date)} · {FORMAS[e.paymentMethod]}
+                {e.card && e.card.installments > 1 ? ` em ${e.card.installments}x` : ''}
+                {e.attachments.length > 0 && ' · 📎'}
+                {e.byAssistant && ' · 🤖'}
+              </small>
+            </span>
+            <span className="valor">
+              {brl(e.amountCents)}
+              <small>
+                <Dono me={me} id={e.ownerId} shared={e.shared} />
+              </small>
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
 
   return (
     <>
-      <Cabecalho titulo="Gastos" sub="Com forma de pagamento e foto da notinha" />
+      <Cabecalho titulo="Gastos" sub="Balanço por forma de pagamento e por pessoa" />
       <AbasDinheiro />
-      <SeletorMes mes={mes} onChange={setMes} />
+      {me.partner && (
+        <div className="campo" style={{ marginBottom: 8 }}>
+          <Escolha label="De quem" value={pessoa} onChange={setPessoa} options={pessoas} />
+        </div>
+      )}
+      <div className="campo" style={{ marginBottom: 8 }}>
+        <Escolha
+          label="Período"
+          value={periodo}
+          onChange={setPeriodo}
+          options={[
+            ['mes', '📅 Por mês'],
+            ['datas', '🗓️ Escolher datas'],
+          ]}
+        />
+      </div>
+      {periodo === 'mes' ? (
+        <SeletorMes mes={mes} onChange={setMes} />
+      ) : (
+        <div className="grade-2">
+          <Campo id="gde" label="De">
+            <input id="gde" type="date" value={de} onChange={(ev) => setDe(ev.target.value)} />
+          </Campo>
+          <Campo id="gate" label="Até">
+            <input id="gate" type="date" value={ate} onChange={(ev) => setAte(ev.target.value)} />
+          </Campo>
+        </div>
+      )}
       {q.isLoading && <Loading />}
       {q.data && (
         <>
-          <div className="resumo">
-            <div>
-              <small>Total</small>
-              <b>{brl(q.data.totals.totalCents)}</b>
+          <section className="cartao balanco" aria-labelledby="t-bal-gastos">
+            <h2 id="t-bal-gastos">Balanço {periodo === 'mes' ? `de ${nomeMes(mes, false)}` : `de ${diaMes(q.data.from)} a ${diaMes(q.data.to)}`}</h2>
+            <div className="balanco-total">
+              <span>Total gasto{pessoa !== 'todos' ? ` por ${pessoas.find(([id]) => id === pessoa)?.[1]}` : ''}</span>
+              <b>{brl(total)}</b>
             </div>
-            <div>
-              <small>Pix, débito...</small>
-              <b>{brl(q.data.totals.outsideCardCents)}</b>
+            <div className="resumo" style={{ marginBottom: 0 }}>
+              <div>
+                <small>Pix e débito</small>
+                <b>{brl(totalPix)}</b>
+              </div>
+              <div>
+                <small>Crédito</small>
+                <b>{brl(totalCred)}</b>
+              </div>
+              <div>
+                <small>Dinheiro, boleto, transf.</small>
+                <b>{brl(totalOutros)}</b>
+              </div>
             </div>
-            <div>
-              <small>No crédito</small>
-              <b>{brl(q.data.totals.creditCents)}</b>
-            </div>
-          </div>
-          {q.data.totals.creditCents > 0 && <p className="dica-suave">Gastos no crédito entram no total do mês pela fatura do cartão, nunca em dobro.</p>}
-          {cats.length > 1 && (
-            <details className="cartao suave">
-              <summary>Por categoria</summary>
+            {subs.length > 0 && (
+              <p className="dica-suave" style={{ marginBottom: 0 }}>
+                Inclui {brl(soma(subs))} de assinaturas.
+              </p>
+            )}
+            {totalCred > 0 && (
+              <p className="dica-suave" style={{ marginBottom: 0 }}>
+                O crédito entra no balanço do mês pela conta do cartão em Contas, nunca em dobro.
+              </p>
+            )}
+          </section>
+          {itens.length === 0 && subs.length === 0 && <Vazio icone="🛒">Nenhum gasto nesse período. Toque em "+ Gasto" para lançar.</Vazio>}
+          {itens.some((i) => pixDeb(i.paymentMethod)) && (
+            <Grupo titulo="⚡ Pix e débito" qtd={itens.filter((i) => pixDeb(i.paymentMethod)).length} total={soma(itens.filter((i) => pixDeb(i.paymentMethod)))}>
+              {lista(itens.filter((i) => pixDeb(i.paymentMethod)))}
+            </Grupo>
+          )}
+          {[...porCartao.entries()].map(([nome, l]) => (
+            <Grupo key={nome} titulo={`💳 Crédito · ${nome}`} qtd={l.length} total={soma(l)}>
+              {lista(l)}
+            </Grupo>
+          ))}
+          {itens.some((i) => outros(i.paymentMethod)) && (
+            <Grupo titulo="💵 Dinheiro, boleto e transferência" qtd={itens.filter((i) => outros(i.paymentMethod)).length} total={soma(itens.filter((i) => outros(i.paymentMethod)))}>
+              {lista(itens.filter((i) => outros(i.paymentMethod)))}
+            </Grupo>
+          )}
+          {subs.length > 0 && (
+            <Grupo titulo="🔁 Assinaturas" qtd={subs.length} total={soma(subs)}>
               <ul className="lista">
-                {cats.map(([c, v]) => (
+                {subs.map((x) => (
+                  <li key={`${x.subscriptionId}-${x.date}`}>
+                    <NavLink to="/assinaturas" style={{ flex: 1 }}>
+                      {x.name}
+                      <small className="dica-suave">
+                        {' '}
+                        · {diaMes(x.date)} · {FORMAS[x.paymentMethod]}
+                        {x.cardName ? ` ${x.cardName}` : ''}
+                      </small>
+                    </NavLink>
+                    <b>{brl(x.amountCents)}</b>
+                  </li>
+                ))}
+              </ul>
+            </Grupo>
+          )}
+          {catList.length > 1 && (
+            <Grupo titulo="🏷️ Por categoria" qtd={catList.length}>
+              <ul className="lista">
+                {catList.map(([c, v]) => (
                   <li key={c}>
                     <span aria-hidden>{CATEGORIAS[c]?.[0]}</span>
                     <span style={{ flex: 1 }}>{CATEGORIAS[c]?.[1] ?? c}</span>
@@ -118,40 +263,8 @@ export function Expenses() {
                   </li>
                 ))}
               </ul>
-            </details>
+            </Grupo>
           )}
-          {q.data.items.length === 0 && <Vazio icone="🛒">Nenhum gasto em {nomeMes(mes)}. Toque em "+ Gasto" para lançar.</Vazio>}
-          {dias.map(([d, lista]) => (
-            <section key={d}>
-              <h2 className="grupo-titulo">{d === hojeSP() ? 'Hoje' : diaMes(d)}</h2>
-              <ul className="itens">
-                {lista.map((e) => (
-                  <li key={e.id}>
-                    <button type="button" className="item" onClick={() => setAberto(e.id)}>
-                      <span className="ic" aria-hidden>
-                        {CATEGORIAS[e.category]?.[0] ?? '📦'}
-                      </span>
-                      <span className="meio">
-                        <b>{e.description}</b>
-                        <small>
-                          {FORMAS[e.paymentMethod]}
-                          {e.card && ` · ${e.card.name}${e.card.installments > 1 ? ` em ${e.card.installments}x` : ''}`}
-                          {e.attachments.length > 0 && ' · 📎'}
-                          {e.byAssistant && ' · 🤖'}
-                        </small>
-                      </span>
-                      <span className="valor">
-                        {brl(e.amountCents)}
-                        <small>
-                          <Dono me={me} id={e.ownerId} shared={e.shared} />
-                        </small>
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
         </>
       )}
       <button type="button" className="botao fab" onClick={() => setNovo(true)}>
@@ -189,9 +302,7 @@ function DetalheGasto({ e, onClose }: { e: Expense; onClose: () => void }) {
       {e.card && (
         <div className="detalhe-linha">
           <span>Na fatura</span>
-          <span>
-            {e.card.installments > 1 ? `${e.card.installments}x de ${brl(Math.round(e.amountCents / e.card.installments))}, a partir de ${nomeMesCurto(e.card.firstMonth)}` : nomeMes(e.card.firstMonth)}
-          </span>
+          <span>{e.card.installments > 1 ? `${e.card.installments}x de ${brl(Math.round(e.amountCents / e.card.installments))}, a partir de ${nomeMesCurto(e.card.firstMonth)}` : nomeMes(e.card.firstMonth)}</span>
         </div>
       )}
       {me.partner && (
@@ -304,7 +415,9 @@ function FormGasto({ e, onClose }: { e: Expense | null; onClose: () => void }) {
             <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={(ev) => setFoto(ev.target.files?.[0] ?? null)} />
             {foto ? (
               <div className="grade-2">
-                <span className="dica-suave" style={{ alignSelf: 'center' }}>📎 {foto.name.slice(0, 30)}</span>
+                <span className="dica-suave" style={{ alignSelf: 'center' }}>
+                  📎 {foto.name.slice(0, 30)}
+                </span>
                 <button type="button" className="botao secundario" onClick={() => setFoto(null)}>
                   Remover foto
                 </button>
