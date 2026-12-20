@@ -1366,3 +1366,72 @@ details > summary.botao-link {
 .alerta-parcelas p {
   margin: 4px 0;
 }
+
+/* Balanço do mês */
+.balanco-total {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 10px;
+}
+.balanco-total > span {
+  color: var(--texto-suave);
+  font-size: 14px;
+}
+.balanco-total > b {
+  font-size: 30px;
+  color: var(--roxo-700);
+}
+.balanco-linhas {
+  display: grid;
+  gap: 8px;
+}
+.balanco-linha {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--lilas-100);
+}
+.balanco-linha > span {
+  font-size: 14px;
+}
+
+/* Previsão das faturas */
+.previsao-lista {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0 0;
+  display: grid;
+  gap: 8px;
+}
+.previsao-linha {
+  display: grid;
+  grid-template-columns: 112px 1fr auto;
+  align-items: center;
+  gap: 8px;
+}
+.previsao-mes {
+  font-size: 14px;
+}
+.previsao-barra {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--lilas-100);
+  overflow: hidden;
+}
+.previsao-barra > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--roxo-600), #c084fc);
+}
+.previsao-lista small {
+  display: block;
+  margin-left: 120px;
+  font-size: 13px;
+}
+.previsao-fim {
+  color: var(--sucesso);
+}

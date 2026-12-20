@@ -252,6 +252,56 @@ describe('editar parcelado', () => {
   });
 });
 
+describe('balanço do mês e previsão de parcelas', () => {
+  it('separa contas fixas, cartões e gastos; só meu × casal; compara com o mês anterior', async () => {
+    const { a, b } = await createCouple(ctx);
+    const P = addMonths(M, -1);
+    // mês anterior: só o aluguel
+    await a.post('/api/bills', { name: 'Aluguel', amountCents: 100000, dueDay: 28, startMonth: P, shared: true });
+    const nu = (await a.post('/api/bills', { name: 'Nubank', amountCents: 200000, dueDay: 10, startMonth: M })).json();
+    await a.post('/api/parcelados', { kind: 'cartao', description: 'TV', cardName: 'Nubank', installmentCents: 10000, installments: 3 });
+    await a.post('/api/expenses', { description: 'Feira', amountCents: 5000, paymentMethod: 'pix', category: 'mercado', shared: true });
+    await a.post(`/api/bills/${nu.id}/months/${M}/pay`, {});
+    const d = (await a.get(`/api/dashboard?month=${M}`)).json();
+    expect(d.balance.fixas).toMatchObject({ totalCents: 100000, paidCents: 0 });
+    expect(d.balance.cartoes).toMatchObject({ totalCents: 200000, paidCents: 200000, pendingCents: 0 });
+    expect(d.balance.avulsos.totalCents).toBe(5000);
+    expect(d.balance.totalCents).toBe(305000);
+    expect(d.balance.byScope).toEqual({ meuCents: 200000, casalCents: 105000 });
+    expect(d.vsPrevious).toMatchObject({ totalCents: 100000, diffCents: 205000, diffPct: 205 });
+    // o outro vê só o do casal
+    const db2 = (await b.get(`/api/dashboard?month=${M}`)).json();
+    expect(db2.balance.totalCents).toBe(105000);
+  });
+
+  it('previsão 12 meses por cartão, o que termina em cada mês e recalcula ao adiantar/quitar', async () => {
+    const { a } = await createCouple(ctx);
+    const tv = (await a.post('/api/parcelados', { kind: 'cartao', description: 'TV', cardName: 'Nubank', installmentCents: 10000, installments: 3 })).json();
+    await a.post('/api/parcelados', { kind: 'cartao', description: 'Sofá', cardName: 'Santander', installmentCents: 5000, installments: 6 });
+    let f = (await a.get(`/api/forecast?month=${M}`)).json().months;
+    expect(f[0]).toMatchObject({ month: M, parcelasCents: 15000, totalCents: 15000 });
+    expect(f[2].ending).toEqual([expect.objectContaining({ description: 'TV', amountCents: 10000 })]);
+    expect(f[2].freesCents).toBe(10000);
+    expect(f[3].totalCents).toBe(5000);
+    expect(f[0].byCard.map((c: any) => c.cardName)).toEqual(['Nubank', 'Santander']);
+    // adiantar 1 parcela da TV: a última sai da previsão
+    const r = (await a.post(`/api/purchases/${tv.id}/prepay`, { count: 1 })).json();
+    expect(r).toMatchObject({ freedCents: 10000, prepaid: 1, maxPrepaid: 2, lastMonth: addMonths(M, 1) });
+    f = (await a.get(`/api/forecast?month=${M}`)).json().months;
+    expect(f[2].totalCents).toBe(5000);
+    expect(f[1].ending[0].description).toBe('TV');
+    // quitar tudo e desfazer
+    expect((await a.post(`/api/purchases/${tv.id}/prepay`, { all: true })).json().freedCents).toBe(10000);
+    expect((await a.post(`/api/purchases/${tv.id}/prepay`, { count: -2 })).json()).toMatchObject({ prepaid: 0, freedCents: -20000 });
+    // compra à vista no crédito aparece separada das parcelas
+    const card = (await a.get('/api/cards')).json().cards.find((c: any) => c.name === 'Nubank');
+    await a.post('/api/expenses', { description: 'Livro', amountCents: 4000, paymentMethod: 'credito', cardId: card.id, category: 'outros' });
+    f = (await a.get(`/api/dashboard?month=${M}`)).json().forecast;
+    const comAvulso = f.find((x: any) => x.avulsosCents > 0);
+    expect(comAvulso.avulsosCents).toBe(4000);
+  });
+});
+
 describe('entradas', () => {
   it('salário que repete aparece no mês seguinte uma vez só; o outro vê só as do casal', async () => {
     const { a, b, userA } = await createCouple(ctx);

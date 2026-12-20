@@ -5,6 +5,7 @@ import { del, get, patch, post } from '../api';
 import { useMe } from '../hooks';
 import { Loading, toast } from '../components/Layout';
 import { ICONE_TIPO, useCards } from './Cards';
+import { Balanco, type Balance, type VsPrevious } from '../components/Balanco';
 import {
   Anexos,
   brl,
@@ -105,6 +106,7 @@ export function Bills() {
     queryKey: ['bills', mes],
     queryFn: () => get<BillsResponse>(`/api/bills?month=${mes}`),
   });
+  const painel = useQuery({ queryKey: ['dashboard', mes], queryFn: () => get<{ balance: Balance; vsPrevious: VsPrevious }>(`/api/dashboard?month=${mes}`) });
   const [aberta, setAberta] = useState<string | null>(sp.get('conta'));
   const [form, setForm] = useState<BillItem | 'nova' | null>(null);
 
@@ -140,6 +142,7 @@ export function Bills() {
         }
       />
       <SeletorMes mes={mes} onChange={setMes} />
+      {painel.data && <Balanco b={painel.data.balance} vs={painel.data.vsPrevious} temParceiro={!!me.partner} />}
       {q.isLoading && <Loading />}
       {data && (
         <>

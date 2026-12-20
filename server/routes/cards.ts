@@ -14,7 +14,8 @@ import { actorOf } from '../auth/apiKeys';
 import { AppError, badRequest, conflict, notFound } from '../errors';
 import { logActivity } from '../lib/activity';
 import { assertOwner, assertVisible, canSee, CATEGORIAS, onlyFor, patchOf } from '../lib/items';
-import { invoiceMonthFor, parcelIn, purchaseProgress } from '../lib/finance';
+import { forecast } from '../lib/forecast';
+import { effectiveLastMonth, invoiceMonthFor, parcelIn, purchaseProgress } from '../lib/finance';
 import { addMonths, DATE_RE, dueDateIn, MONTH_RE, monthDiff, spMonth, spToday } from '../lib/time';
 
 type Card = typeof cards.$inferSelect;
@@ -106,7 +107,7 @@ export async function paidInvoiceSet(db: Db, cardIds: string[]) {
 }
 
 export function purchaseView(p: Purchase, month = spMonth(), paid?: Set<string>) {
-  const last = addMonths(p.firstMonth, p.installments - 1);
+  const last = effectiveLastMonth(p);
   const cur = parcelIn(p, month);
   const prog = purchaseProgress(p, paid, spMonth());
   return {
@@ -126,6 +127,7 @@ export function purchaseView(p: Purchase, month = spMonth(), paid?: Set<string>)
     paidInstallments: prog.paidCount,
     monthsLeft: prog.left, // parcelas que ainda faltam pagar
     remainingCents: prog.remainingCents,
+    prepaid: p.prepaid,
     finished: prog.left === 0,
     version: p.version,
   };
@@ -590,6 +592,33 @@ export async function cardRoutes(app: FastifyInstance) {
     changed(user);
     hub.publish(user.coupleId, { type: 'expenses.changed', by: user.id });
     return { ok: true, version: u.version };
+  });
+
+  /** Adiantar parcelas (do fim) ou quitar tudo. count negativo desfaz. As faturas futuras recalculam na hora. */
+  app.post<{ Params: { id: string } }>('/api/purchases/:id/prepay', async (req) => {
+    const user = requireUser(req);
+    const { p, c } = await loadPurchase(user, req.params.id);
+    const b = z.object({ count: z.number().int().min(-480).max(480).optional(), all: z.boolean().optional() }).parse(req.body ?? {});
+    if (!b.all && !b.count) throw badRequest('count: diga quantas parcelas adiantar (ou all: true para quitar).');
+    // Só parcelas de meses futuros podem ser adiantadas (a deste mês segue na fatura normal).
+    const passed = Math.max(0, Math.min(p.installments, monthDiff(p.firstMonth, spMonth()) + 1));
+    const max = p.installments - passed;
+    const next = b.all ? max : Math.max(0, Math.min(max, p.prepaid + (b.count ?? 0)));
+    const before = forecast([c], [p], addMonths(spMonth(), 1), 480).reduce((s, f) => s + f.totalCents, 0);
+    const [u] = await db.update(purchases).set({ prepaid: next, version: p.version + 1, updatedAt: new Date() }).where(eq(purchases.id, p.id)).returning();
+    const after = forecast([c], [u], addMonths(spMonth(), 1), 480).reduce((s, f) => s + f.totalCents, 0);
+    await logActivity(db, user.coupleId, actorOf(req), 'purchase.prepaid', 'purchase', p.id, { name: p.description, prepaid: next, freedCents: before - after }, onlyFor(c));
+    changed(user);
+    hub.publish(user.coupleId, { type: 'bills.changed', by: user.id });
+    return { ...purchaseView(u), freedCents: before - after, maxPrepaid: max };
+  });
+
+  /** Previsão das faturas nos próximos meses (parcelas × compras à vista no crédito), por cartão e no total. */
+  app.get('/api/forecast', async (req) => {
+    const user = requireUser(req);
+    const q = z.object({ month: z.string().regex(MONTH_RE).optional(), months: z.coerce.number().int().min(1).max(36).default(12) }).parse(req.query);
+    const { cards: list, purchases: ps } = await visiblePurchases(db, user);
+    return { months: forecast(list.filter((x) => !x.archivedAt), ps, q.month ?? spMonth(), q.months) };
   });
 
   app.delete<{ Params: { id: string } }>('/api/purchases/:id', async (req) => {

@@ -37,12 +37,19 @@ export interface PurchaseLike {
   totalCents: number;
   installments: number;
   firstMonth: string;
+  /** Parcelas do fim já adiantadas/quitadas. */
+  prepaid?: number;
 }
+
+/** Quantas parcelas ainda vão cair em faturas (total menos as adiantadas). */
+export const effectiveInstallments = (p: PurchaseLike) => Math.max(0, p.installments - (p.prepaid ?? 0));
+/** Mês da última parcela que ainda cai em fatura. */
+export const effectiveLastMonth = (p: PurchaseLike) => addMonths(p.firstMonth, Math.max(1, effectiveInstallments(p)) - 1);
 
 /** Parcela da compra numa fatura: número (1..n) e valor, ou null se não tem parcela nesse mês. */
 export function parcelIn(p: PurchaseLike, month: string) {
   const i = monthDiff(p.firstMonth, month);
-  if (i < 0 || i >= p.installments) return null;
+  if (i < 0 || i >= effectiveInstallments(p)) return null;
   return { number: i + 1, amountCents: splitInstallments(p.totalCents, p.installments)[i] };
 }
 
@@ -65,7 +72,7 @@ export function purchaseProgress(p: PurchaseLike & { cardId?: string }, paid: Se
   let remainingCents = 0;
   for (let i = 0; i < p.installments; i++) {
     const m = addMonths(p.firstMonth, i);
-    const isPaid = monthDiff(m, currentMonth) > 0 || (!!paid && paid.has(`${p.cardId}:${m}`));
+    const isPaid = i >= effectiveInstallments(p) || monthDiff(m, currentMonth) > 0 || (!!paid && paid.has(`${p.cardId}:${m}`));
     if (isPaid) paidCount++;
     else remainingCents += parts[i];
   }

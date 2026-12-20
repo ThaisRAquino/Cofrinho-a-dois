@@ -19,12 +19,21 @@ Crie em **Perfil > Assistente** (pede a senha; a chave aparece uma vez). Guarde 
 | O quê | Chamada |
 | --- | --- |
 | Conferir conexão e permissões | `GET /api/assistant/me` |
-| Resumo de um mês | `GET /api/dashboard?month=2027-01` |
+| Resumo de um mês (balanço, comparação com o mês anterior, previsão 12 meses) | `GET /api/dashboard?month=2027-01` |
+| Previsão das faturas mês a mês (parcelas × à vista no crédito, por cartão, o que termina e quanto libera) | `GET /api/forecast?month=2027-01&months=12` |
 | Contas do mês | `GET /api/bills?month=2027-01` |
 | Cartões/carnês e faturas do mês | `GET /api/cards?month=2027-01` |
 | Parcelamentos (situação no mês) | `GET /api/purchases?month=2027-01` |
 | Gastos / entradas do mês | `GET /api/expenses?month=2027-01` / `GET /api/incomes?month=2027-01` |
 | Metas / lembretes | `GET /api/goals` / `GET /api/reminders` |
+
+## Balanço (dentro de `GET /api/dashboard`)
+- `balance.fixas`: `totalCents`, `paidCents`, `pendingCents`, `overdueCents` (contas fixas).
+- `balance.cartoes`: o mesmo para as contas de cartão em Contas.
+- `balance.avulsos.totalCents`: gastos fora do crédito. `balance.totalCents`: total do mês, sem contar nada duas vezes.
+- `balance.byScope`: `meuCents` (só meu, com cadeado) e `casalCents`.
+- `vsPrevious`: `totalCents` do mês anterior, `diffCents` e `diffPct`.
+- `forecast[]`: por mês, `parcelasCents`, `avulsosCents`, `totalCents`, `byCard[]`, `ending[]` (o que termina) e `freesCents` (quanto libera por mês a partir do mês seguinte).
 
 ## Cadastrar
 **Conta fixa** `POST /api/bills`
@@ -34,6 +43,8 @@ Crie em **Perfil > Assistente** (pede a senha; a chave aparece uma vez). Guarde 
 Opcionais: `endMonth` (último mês), `paymentMethod` (`pix`, `boleto`, `debito`, `debito_automatico`, `credito`, `dinheiro`, `transferencia`), `remindDaysBefore` (0–15).
 
 Conta que paga uma fatura ou carnê: use o **mesmo nome** do cartão/carnê (liga sozinho) ou mande `"cardId":"<id do cartão>"`. Pagar a conta dá baixa na fatura do mês e as parcelas diminuem sozinhas; não conta em dobro.
+
+**Adiantar ou quitar parcelas** `POST /api/purchases/{id}/prepay` com `{"count":1}` (adianta as últimas), `{"all":true}` (quita) ou `{"count":-1}` (desfaz). A resposta traz `freedCents`, quanto saiu das próximas faturas.
 
 **Parcelado (jeito mais simples)** `POST /api/parcelados`
 ```json

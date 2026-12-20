@@ -1,0 +1,1 @@
+ALTER TABLE "purchases" ADD COLUMN "prepaid" integer DEFAULT 0 NOT NULL;

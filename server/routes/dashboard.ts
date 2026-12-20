@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { requireUser } from '../auth/sessions';
+import { requireUser, type SessionUser } from '../auth/sessions';
+import type { Db } from '../db/client';
+import { forecast } from '../lib/forecast';
 import { brl } from '../lib/money';
 import { MONTH_RE, addMonths, spMonth, spToday } from '../lib/time';
 import { ensureMonths, statusOf, visibleBills } from './bills';
@@ -28,6 +30,67 @@ export function monthMessage(incomeCents: number, outCents: number, overdue: num
   if (pct >= 90) return { tone: 'atencao', text: `As saídas consomem ${pct}% das entradas. Margem apertada: vale segurar gastos não essenciais.` };
   if (pct >= 70) return { tone: 'neutro', text: `As saídas consomem ${pct}% das entradas. Sobra ${brl(diff)} até agora.` };
   return { tone: 'positivo', text: `Saldo positivo de ${brl(diff)} (${100 - pct}% das entradas). Bom momento para reforçar as metas.` };
+}
+
+type Owned = { ownerId: string; shared: boolean };
+
+/**
+ * Balanço do mês: contas fixas, cartões (contas que pagam fatura de cartão), carnês fora das contas
+ * e gastos fora do crédito. Nada conta duas vezes: compra no crédito entra pela conta do cartão.
+ */
+export async function monthBalance(db: Db, user: SessionUser, m: string, today = spToday()) {
+  const allBills = await visibleBills(db, user);
+  const bms = await ensureMonths(db, allBills, m);
+  const { cards, purchases } = await visiblePurchases(db, user);
+  const isCardBill = (b: (typeof allBills)[number]) => cards.some((c) => (c.kind === 'cartao' || c.kind === 'terceiro') && isLinked(b, c));
+  const rows = bms.map((bm) => {
+    const b = allBills.find((x) => x.id === bm.billId)!;
+    return { bm, b, status: statusOf(bm, today), cartao: isCardBill(b) };
+  });
+  const paidOf = (r: (typeof rows)[number]) => (r.bm.paidAt ? (r.bm.paidAmountCents ?? r.bm.amountCents) : 0);
+  const fixRows = rows.filter((r) => !r.cartao);
+  const cardRows = rows.filter((r) => r.cartao);
+  const fixas = {
+    totalCents: fixRows.reduce((s, r) => s + (r.bm.paidAt ? paidOf(r) : r.bm.amountCents), 0),
+    paidCents: fixRows.reduce((s, r) => s + paidOf(r), 0),
+    pendingCents: fixRows.filter((r) => !r.bm.paidAt && r.status !== 'atrasada').reduce((s, r) => s + r.bm.amountCents, 0),
+    overdueCents: fixRows.filter((r) => r.status === 'atrasada').reduce((s, r) => s + r.bm.amountCents, 0),
+    count: fixRows.length,
+    paidCount: fixRows.filter((r) => r.bm.paidAt).length,
+    overdueCount: fixRows.filter((r) => r.status === 'atrasada').length,
+  };
+  const cartoes = {
+    totalCents: cardRows.reduce((s, r) => s + (r.bm.paidAt ? paidOf(r) : r.bm.amountCents), 0),
+    paidCents: cardRows.reduce((s, r) => s + paidOf(r), 0),
+    pendingCents: cardRows.filter((r) => !r.bm.paidAt).reduce((s, r) => s + r.bm.amountCents, 0),
+    overdueCents: cardRows.filter((r) => r.status === 'atrasada').reduce((s, r) => s + r.bm.amountCents, 0),
+    items: cardRows.map((r) => ({ billId: r.b.id, name: r.b.name, amountCents: r.bm.paidAt ? paidOf(r) : r.bm.amountCents, paid: !!r.bm.paidAt, dueDate: r.bm.dueDate })),
+  };
+  // Carnê/boleto que não está em Contas ainda soma pela própria parcela.
+  const activeBills = allBills.filter((b) => !b.archivedAt);
+  const looseCards = cards.filter((c) => (c.kind === 'carne' || c.kind === 'boleto') && !activeBills.some((b) => isLinked(b, c)));
+  const looseInv = (await invoicesFor(db, looseCards, purchases, m)).filter((i) => i.totalCents > 0);
+  const carnes = {
+    totalCents: looseInv.reduce((s, i) => s + i.totalCents, 0),
+    paidCents: looseInv.filter((i) => i.paidAt).reduce((s, i) => s + i.totalCents, 0),
+  };
+  const [from, to] = monthRange(m);
+  const exps = (await visibleExpenses(db, user, from, to)).filter((e) => e.paymentMethod !== 'credito');
+  const avulsos = { totalCents: exps.reduce((s, e) => s + e.amountCents, 0), count: exps.length };
+
+  // Por quem vê: só meu (cadeado) × do casal. O individual do outro nunca aparece aqui.
+  const scope = { meuCents: 0, casalCents: 0 };
+  const add = (o: Owned, cents: number) => {
+    if (o.shared) scope.casalCents += cents;
+    else if (o.ownerId === user.id) scope.meuCents += cents;
+  };
+  for (const r of rows) add(r.b, r.bm.paidAt ? paidOf(r) : r.bm.amountCents);
+  for (const i of looseInv) add(i, i.totalCents);
+  for (const e of exps) add(e, e.amountCents);
+
+  const totalCents = fixas.totalCents + cartoes.totalCents + carnes.totalCents + avulsos.totalCents;
+  const paidCents = fixas.paidCents + cartoes.paidCents + carnes.paidCents + avulsos.totalCents;
+  return { month: m, fixas, cartoes, carnes, avulsos, totalCents, paidCents, pendingCents: totalCents - paidCents, byScope: scope };
 }
 
 export async function dashboardRoutes(app: FastifyInstance) {
@@ -108,6 +171,13 @@ export async function dashboardRoutes(app: FastifyInstance) {
     }));
 
     const outCents = bills.totalCents + invoiceTotal + outsideCents;
+    // Balanço do mês e comparação com o mês anterior
+    const balance = await monthBalance(db, user, m, today);
+    const prev = await monthBalance(db, user, addMonths(m, -1), today);
+    const diffCents = balance.totalCents - prev.totalCents;
+    const vsPrevious = { month: prev.month, totalCents: prev.totalCents, diffCents, diffPct: prev.totalCents ? Math.round((diffCents / prev.totalCents) * 1000) / 10 : null };
+    // Previsão das faturas nos próximos 12 meses (parcelas × à vista no crédito)
+    const forecastMonths = forecast(cards.filter((c) => !c.archivedAt), purchases, m, 12);
     return {
       month: m,
       today,
@@ -127,6 +197,9 @@ export async function dashboardRoutes(app: FastifyInstance) {
       endingSoon,
       activeInstallments,
       goals,
+      balance,
+      vsPrevious,
+      forecast: forecastMonths,
       message: monthMessage(incomeCents, outCents, bills.overdue.length),
     };
   });

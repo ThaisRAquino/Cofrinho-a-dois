@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { del, get, patch, post } from '../api';
 import { useMe } from '../hooks';
-import { Loading } from '../components/Layout';
+import { Loading, toast } from '../components/Layout';
+import { Previsao, type ForecastMonth } from '../components/Balanco';
 import { Barra, brl, Cabecalho, Campo, CATEGORIAS, Erro, Escolha, Folha, mesAtual, MoneyInput, nomeMes, nomeMesCurto, QuemVe, SelectCategoria, useAcao, Vazio } from '../ui';
 
 export interface Card {
@@ -58,6 +59,7 @@ interface Purchase {
   monthsLeft: number;
   remainingCents: number;
   finished: boolean;
+  prepaid: number;
   version: number;
 }
 const KEYS = [['cards'], ['purchases'], ['expenses']];
@@ -191,6 +193,7 @@ function Cartoes({ onNovo }: { onNovo: () => void }) {
 function Parcelas({ onNovo }: { onNovo: () => void }) {
   const cards = useCards();
   const q = useQuery({ queryKey: ['purchases'], queryFn: () => get<{ month: string; items: Purchase[] }>('/api/purchases') });
+  const prev = useQuery({ queryKey: ['purchases', 'forecast'], queryFn: () => get<{ months: ForecastMonth[] }>('/api/forecast') });
   const [aberta, setAberta] = useState<Purchase | null>(null);
   if (q.isLoading || cards.isLoading) return <Loading />;
   if (!q.data || !cards.data) return null;
@@ -246,6 +249,7 @@ function Parcelas({ onNovo }: { onNovo: () => void }) {
           ))}
         </section>
       )}
+      {prev.data && <Previsao meses={prev.data.months} />}
       {ativas.length === 0 ? (
         <Vazio icone="🧩">
           Cadastre o que está parcelado: no cartão (só o nome do cartão), em carnê ou em boleto. As parcelas diminuem sozinhas quando a conta é paga em Contas.
@@ -300,6 +304,14 @@ function DetalheCompra({ p, card, onClose }: { p: Purchase; card?: Card; onClose
   const { busy, erro, run } = useAcao();
   const [editando, setEditando] = useState(false);
   const carne = !!card && semFatura(card.kind);
+  async function adiantar(body: { count?: number; all?: boolean }) {
+    if (body.all && !confirm(`Quitar "${p.description}"? As parcelas futuras saem das próximas faturas.`)) return;
+    const r = await run(() => post<{ freedCents: number }>(`/api/purchases/${p.id}/prepay`, body), { keys: KEYS_ALL });
+    if (r) {
+      toast(r.freedCents > 0 ? `Liberou ${brl(r.freedCents)} nas próximas faturas.` : r.freedCents < 0 ? `Desfeito: ${brl(-r.freedCents)} voltaram para as próximas faturas.` : 'Nada para adiantar.');
+      onClose();
+    }
+  }
   if (editando) return <FormEditarParcelado p={p} card={card} onClose={onClose} />;
   return (
     <Folha titulo={p.description} onClose={onClose}>
@@ -336,6 +348,28 @@ function DetalheCompra({ p, card, onClose }: { p: Purchase; card?: Card; onClose
         {carne ? `Baixa sozinha quando a conta "${card!.name}" é marcada como paga em Contas.` : `Baixa sozinha quando a conta do cartão "${card?.name ?? ''}" é marcada como paga em Contas (mesmo nome).`}
       </p>
       <Erro msg={erro} />
+      {p.installments > 1 && (
+        <div className="cartao suave" style={{ marginTop: 14 }}>
+          <b>Adiantar ou quitar</b>
+          <p className="dica-suave" style={{ margin: '4px 0 8px' }}>
+            Adiantar tira as últimas parcelas das próximas faturas e a previsão recalcula na hora.
+            {p.prepaid > 0 && ` ${p.prepaid} parcela${p.prepaid === 1 ? '' : 's'} adiantada${p.prepaid === 1 ? '' : 's'}.`}
+          </p>
+          <div className="grade-2">
+            <button type="button" className="botao secundario" disabled={busy || p.finished} onClick={() => adiantar({ count: 1 })}>
+              Adiantar 1 parcela
+            </button>
+            <button type="button" className="botao secundario" disabled={busy || p.finished} onClick={() => adiantar({ all: true })}>
+              Quitar tudo
+            </button>
+          </div>
+          {p.prepaid > 0 && (
+            <button type="button" className="botao-link" style={{ marginTop: 8 }} disabled={busy} onClick={() => adiantar({ count: -p.prepaid })}>
+              Desfazer adiantamento
+            </button>
+          )}
+        </div>
+      )}
       <button type="button" className="botao" style={{ marginTop: 14 }} onClick={() => setEditando(true)}>
         ✏️ Editar parcelado
       </button>

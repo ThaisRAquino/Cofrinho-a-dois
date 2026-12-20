@@ -104,8 +104,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   await app.register(rateLimit, {
     global: true,
-    // Assistente: 60 pedidos por minuto por chave. App: 300 por minuto por aparelho/IP.
-    max: (req, key) => (key.startsWith('chave:') ? 60 : 300),
+    // Assistente: 60 pedidos por minuto por chave. App: por IP, 600/min com sessão (os dois celulares
+    // na mesma internet de casa dividem o IP) e 300/min sem sessão. Login tem limite próprio, bem menor.
+    max: (req, key) => (key.startsWith('chave:') ? 60 : new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=`).test(req.headers.cookie ?? '') ? 600 : 300),
     keyGenerator: (req) => {
       const p = keyPrefixOf(req.headers.authorization);
       return p ? `chave:${p}` : req.ip;

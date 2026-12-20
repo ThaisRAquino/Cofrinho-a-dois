@@ -444,6 +444,8 @@ export const purchases = pgTable(
     totalCents: integer('total_cents').notNull(),
     installments: integer().notNull(),
     firstMonth: text('first_month').notNull(), // fatura (AAAA-MM) da 1ª parcela
+    /** Parcelas do fim adiantadas/quitadas (não caem mais nas faturas futuras). */
+    prepaid: integer().notNull().default(0),
     category: text().notNull().default('outros'),
     purchaseDate: text('purchase_date'), // AAAA-MM-DD
     deletedAt: timestamp('deleted_at', { withTimezone: true }),

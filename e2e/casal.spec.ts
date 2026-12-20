@@ -212,6 +212,20 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await a.getByRole('button', { name: 'Salvar', exact: true }).click();
   await expect(a.getByText('Parcelado atualizado.')).toBeVisible();
   await expect(a.locator('.item', { hasText: 'Geladeira nova' }).getByText('faltam 2 parcelas')).toBeVisible();
+  // Previsão das faturas e adiantar parcela
+  await expect(a.getByRole('heading', { name: 'Previsão das faturas' })).toBeVisible();
+  await a.locator('.item', { hasText: 'Geladeira nova' }).click();
+  await a.getByRole('button', { name: 'Adiantar 1 parcela' }).click();
+  await expect(a.getByText('Liberou R$ 250,00 nas próximas faturas.')).toBeVisible();
+  await expect(a.locator('.item', { hasText: 'Geladeira nova' }).getByText('falta 1 parcela')).toBeVisible();
+  await shot(a, '16b-previsao');
+  // Balanço do mês em Contas e no Início
+  await a.goto('/contas');
+  await expect(a.getByRole('heading', { name: /Balanço de/ })).toBeVisible();
+  await a.goto('/');
+  await expect(a.getByRole('heading', { name: /Balanço de/ })).toBeVisible();
+  await shot(a, '16c-balanco');
+  await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Parcelas' }).click();
   // Aba Cartões: só fechamento e vencimento, com a conta ligada em Contas
   await a.getByRole('tab', { name: 'Cartões (fechamento)' }).click();
   await expect(a.locator('.item', { hasText: 'Roxinho' }).getByText(/Fecha dia 25 · vence dia 5/)).toBeVisible();

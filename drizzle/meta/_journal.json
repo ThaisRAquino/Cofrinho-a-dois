@@ -71,6 +71,13 @@
       "when": 1797718861463,
       "tag": "0009_fechamento_cartao",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797727476785,
+      "tag": "0010_parcelas_adiantadas",
+      "breakpoints": true
     }
   ]
 }
