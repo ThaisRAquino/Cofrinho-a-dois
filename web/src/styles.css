@@ -21,6 +21,7 @@
   --sucesso-fundo: #f0fdf4;
   --sucesso-borda: #bbf7d0;
   --link: #7c3aed;
+  --cor-pessoa: 100%;
   color-scheme: light;
   --raio: 18px;
   --sombra: 0 6px 24px rgba(124, 58, 237, 0.1);
@@ -31,25 +32,26 @@
 }
 
 :root[data-tema='escuro'] {
-  --roxo-700: #d8b4fe;
-  --roxo-600: #8b5cf6;
-  --roxo-500: #a855f7;
-  --lilas-200: #4c2a85;
-  --lilas-100: #2a1650;
-  --lilas-50: #120a20;
-  --texto: #f3e8ff;
-  --texto-suave: #c4b5fd;
-  --borda: #3b2266;
-  --superficie: #1e1235;
-  --sucesso: #4ade80;
-  --erro: #fca5a5;
+  --roxo-700: #f3e8ff;
+  --roxo-600: #7c4deb;
+  --roxo-500: #914be6;
+  --lilas-200: #5f3da0;
+  --lilas-100: #452b78;
+  --lilas-50: #22123f;
+  --texto: #ffffff;
+  --texto-suave: #ddd0f5;
+  --borda: #4b3180;
+  --superficie: #311d57;
+  --sucesso: #6ee7a0;
+  --erro: #fda4af;
   --aviso: #fcd34d;
-  --erro-fundo: #3a1420;
-  --erro-borda: #7f1d1d;
-  --sucesso-fundo: #0f2a1a;
-  --sucesso-borda: #166534;
-  --link: #c4b5fd;
-  --sombra: 0 6px 24px rgba(0, 0, 0, 0.35);
+  --erro-fundo: #4c1d42;
+  --erro-borda: #8f3a62;
+  --sucesso-fundo: #1f3a4a;
+  --sucesso-borda: #35756a;
+  --link: #e2cfff;
+  --sombra: 0 6px 24px rgba(14, 4, 34, 0.3);
+  --cor-pessoa: 50%;
   color-scheme: dark;
 }
 
@@ -63,6 +65,15 @@ body {
   font-size: 17px;
   line-height: 1.45;
   background: linear-gradient(180deg, var(--lilas-100) 0%, var(--lilas-50) 260px);
+}
+/* No escuro o topo é mais fechado, para os títulos terem bom contraste. */
+:root[data-tema='escuro'] body {
+  background: linear-gradient(180deg, var(--superficie) 0%, var(--lilas-50) 260px);
+}
+
+:root[data-tema='escuro'] ::placeholder {
+  color: #b3a3d3;
+  opacity: 1;
 }
 
 a {
@@ -308,6 +319,9 @@ a:focus-visible {
   text-align: center;
   font-size: 14px;
   padding: calc(env(safe-area-inset-top) + 6px) 12px 6px;
+}
+:root[data-tema='escuro'] .faixa-offline {
+  color: #3b1d04;
 }
 
 .navegacao {
@@ -856,7 +870,7 @@ textarea {
   color: var(--texto-suave);
 }
 .resumo b {
-  font-size: 16px;
+  font-size: clamp(12px, 3.5vw, 16px);
   overflow-wrap: anywhere;
 }
 .resumo .ok b {
@@ -961,7 +975,7 @@ textarea {
   font-weight: 700;
 }
 .selo.casal {
-  color: var(--roxo-600);
+  color: var(--link);
 }
 .vazio {
   text-align: center;
@@ -1140,9 +1154,9 @@ textarea {
 }
 :root[data-tema='escuro'] .painel-msg.atencao,
 :root[data-tema='escuro'] .st.vence_hoje {
-  background: #2d2108;
+  background: #4a3140;
   color: #fcd34d;
-  border-color: #78350f;
+  border-color: #8a6440;
 }
 .comparar {
   display: flex;

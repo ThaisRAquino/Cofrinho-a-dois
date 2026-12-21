@@ -7,7 +7,7 @@ let atual: Tema = 'sistema';
 function pintar() {
   const escuro = atual === 'escuro' || (atual === 'sistema' && !!media?.matches);
   document.documentElement.dataset.tema = escuro ? 'escuro' : 'claro';
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', escuro ? '#120a20' : '#7c3aed');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', escuro ? '#311d57' : '#7c3aed');
 }
 
 /** Aplica o tema escolhido pela pessoa e lembra neste aparelho (para a tela de entrada já abrir certa). */
@@ -31,4 +31,9 @@ export function temaInicial() {
   atual = salvo === 'claro' || salvo === 'escuro' ? salvo : 'sistema';
   pintar();
   media?.addEventListener('change', pintar);
+}
+
+/** Cor da pessoa usada em texto: no escuro ela é clareada para o nome ficar fácil de ler. */
+export function corNome(cor: string | undefined) {
+  return cor && `color-mix(in srgb, ${cor} var(--cor-pessoa), white)`;
 }
