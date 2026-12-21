@@ -2,6 +2,7 @@
 
 | Versão | O que mudou |
 | --- | --- |
+| 0.9.x | Assinaturas viram só aviso: não somam no total do cartão, na previsão, nas saídas, no saldo, no que falta pagar nem nos totais de Gastos (a cobrança já passa no cartão e entra pela fatura) |
 | 0.15.1 | Roupinha de Natal de presente para os dois chibizinhos, já vestida: gorro, blusa com pelinho e cinto, e calça ou saia vermelha. Dá para tirar em Vestir |
 | 0.15.0 | Chibizinhos (6ª parte da Agenda): bonequinho no lugar da foto de perfil, que se mexe o tempo todo (também nos círculos pequenos) e reage em qualquer aba (tarefa, compromisso, compra, conta paga, conta vencendo, gasto, entrada e meta), com opção de desligar; moedinhas por tarefa, compromisso e compra, com valores editáveis; lojinha com prova antes de comprar e itens raros; guarda-roupa; contagem do mês que recomeça todo mês, com histórico. Os desenhos entram por um arquivo enviado dentro do app e nunca ficam no código |
 | 0.14.0 | Lembretes (5ª parte da Agenda): cada compromisso avisa no celular 1 dia, 1 hora ou 15 minutos antes, para quem é dono; resumo da manhã opcional, pelo celular ou por e-mail; horário de silêncio por pessoa (22h às 7h de início), que vale para todos os avisos do dia a dia; tudo escolhido em uma tela só |

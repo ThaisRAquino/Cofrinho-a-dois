@@ -1,10 +1,9 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { billMonths, bills, cards, purchases, subscriptionMonths, subscriptions } from '../db/schema';
+import { billMonths, bills, cards, purchases } from '../db/schema';
 import type { Db } from '../db/client';
 import { parcelIn } from './finance';
 import { isLinked } from './links';
 import { spMonth } from './time';
-import { subsByInvoice } from './subInvoice';
 
 type Bill = typeof bills.$inferSelect;
 type BillMonth = typeof billMonths.$inferSelect;
@@ -21,23 +20,7 @@ export async function launchedByCard(db: Db, cardIds: string[], month: string) {
     const x = parcelIn(p, month);
     if (x) out.set(p.cardId, (out.get(p.cardId) ?? 0) + x.amountCents);
   }
-  const subs = await db
-    .select()
-    .from(subscriptions)
-    .where(and(inArray(subscriptions.cardId, cardIds), eq(subscriptions.paymentMethod, 'credito')));
-  const ov = subs.length
-    ? await db
-        .select()
-        .from(subscriptionMonths)
-        .where(
-          inArray(
-            subscriptionMonths.subscriptionId,
-            subs.map((s) => s.id),
-          ),
-        )
-    : [];
-  const cs = await db.select().from(cards).where(inArray(cards.id, cardIds));
-  for (const c of subsByInvoice(subs, ov, cs, month, month)) out.set(c.cardId, (out.get(c.cardId) ?? 0) + c.amountCents);
+  // Assinaturas não entram: a cobrança já vem pelos lançamentos do cartão.
   return out;
 }
 

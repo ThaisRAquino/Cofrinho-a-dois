@@ -97,7 +97,7 @@ export function Finance() {
             <h3 className="grupo-titulo">Como a conta é feita</h3>
             <p style={{ margin: 0, fontSize: 15 }}>
               Compra no crédito entra pela conta do cartão, em Contas, então nunca soma duas vezes.
-              {d.balance.assinaturas.creditCents > 0 && ` As assinaturas no cartão (${brl(d.balance.assinaturas.creditCents)}) também já estão nela.`} A próxima fatura cresce conforme vocês lançam gastos no cartão.
+              {' '}Assinaturas são só aviso: a cobrança já passa no cartão, então não somam de novo. A próxima fatura cresce conforme vocês lançam gastos no cartão.
             </p>
             <Link to="/conferir" className="botao-link">
               🤖 conferir cálculos

@@ -105,7 +105,7 @@ export async function expenseRoutes(app: FastifyInstance) {
       });
     const byCategory: Record<string, number> = {};
     for (const i of items) byCategory[i.category] = (byCategory[i.category] ?? 0) + i.amountCents;
-    // Assinaturas cobradas no período: entram no balanço dos gastos (no crédito, pela fatura).
+    // Assinaturas cobradas no período: só aviso. Não somam nos totais (a cobrança já passa no cartão).
     const { subs, overrides } = await visibleSubscriptions(db, user);
     const cardNames = new Map((await db.select({ id: cards.id, name: cards.name }).from(cards).where(eq(cards.coupleId, user.coupleId))).map((c) => [c.id, c.name]));
     const subCharges = chargesBetween(subs, overrides, from, to).map((c) => ({
@@ -119,8 +119,7 @@ export async function expenseRoutes(app: FastifyInstance) {
       shared: c.sub.shared,
       category: c.sub.category,
     }));
-    for (const c of subCharges) byCategory[c.category] = (byCategory[c.category] ?? 0) + c.amountCents;
-    const all = [...items.map((i) => ({ m: i.paymentMethod, v: i.amountCents, o: i.ownerId })), ...subCharges.map((c) => ({ m: c.paymentMethod, v: c.amountCents, o: c.ownerId }))];
+    const all = items.map((i) => ({ m: i.paymentMethod, v: i.amountCents, o: i.ownerId }));
     const sum = (f: (x: (typeof all)[number]) => boolean) => all.filter(f).reduce((s, x) => s + x.v, 0);
     const byPerson: Record<string, number> = {};
     for (const x of all) byPerson[x.o] = (byPerson[x.o] ?? 0) + x.v;

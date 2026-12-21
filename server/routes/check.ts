@@ -8,9 +8,7 @@ import { MONTH_RE, addMonths, monthDiff, spMonth } from '../lib/time';
 import { visibleBills } from './bills';
 import { visibleCards, visiblePurchases } from './cards';
 import { monthRange } from './expenses';
-import { visibleSubscriptions } from './subscriptions';
 import { canSee } from '../lib/items';
-import { subsByInvoice } from '../lib/subInvoice';
 import { isLinked } from '../lib/links';
 
 /**
@@ -51,9 +49,6 @@ async function invoiceByCard(db: Db, user: SessionUser, month: string) {
     const cai = i >= 0 && i < p.installments - (p.prepaid ?? 0);
     if (cai) out.set(p.cardId, (out.get(p.cardId) ?? 0) + parcela(p.totalCents, p.installments, i));
   }
-  const { subs, overrides } = await visibleSubscriptions(db, user);
-  const [from, to] = monthRange(month);
-  for (const c of subsByInvoice(subs, overrides, cards, month, month)) out.set(c.cardId, (out.get(c.cardId) ?? 0) + c.amountCents);
   return { cards, out };
 }
 
@@ -73,7 +68,7 @@ export async function runChecks(app: FastifyInstance, req: FastifyRequest, user:
   const checks: Check[] = [];
 
   // 1. Balanço do mês: as partes somam o total, pago + falta = total, só meu + casal = total.
-  const partes = b.fixas.totalCents + b.cartoes.totalCents + b.carnes.totalCents + b.avulsos.totalCents + b.assinaturas.outsideCents;
+  const partes = b.fixas.totalCents + b.cartoes.totalCents + b.carnes.totalCents + b.avulsos.totalCents;
   checks.push(check('Balanço do mês', 'Total = contas fixas + cartões + carnês + gastos fora do cartão + assinaturas fora do cartão', partes, b.totalCents, 'Soma das linhas do balanço.'));
   checks.push(check('Balanço do mês', 'Já pago + falta pagar = total', b.totalCents, b.paidCents + b.pendingCents, 'Soma do pago com o que falta.'));
   checks.push(check('Balanço do mês', 'Só meu + do casal = total', b.totalCents, b.byScope.meuCents + b.byScope.casalCents, 'Tudo que você vê é seu ou do casal.'));

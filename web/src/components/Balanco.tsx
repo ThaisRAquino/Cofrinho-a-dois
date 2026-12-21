@@ -83,7 +83,6 @@ export function ParaOndeFoi({ b, vs }: { b: Balance; vs: VsPrevious }) {
     { titulo: '💳 Cartões', to: `/contas${mes}`, total: b.cartoes.totalCents, falta: b.cartoes.pendingCents - b.cartoes.overdueCents, atrasado: b.cartoes.overdueCents },
     { titulo: '📄 Carnês fora de Contas', to: '/parcelas', total: b.carnes.totalCents, falta: b.carnes.totalCents - b.carnes.paidCents },
     { titulo: '🛒 Gastos', to: `/gastos${mes}`, total: b.avulsos.totalCents, extra: 'Pix, débito e dinheiro' },
-    { titulo: '🔁 Assinaturas', to: '/assinaturas', total: b.assinaturas.outsideCents, extra: 'fora do cartão' },
   ].filter((l) => l.total > 0);
   if (linhas.length === 0) return null;
   return (
