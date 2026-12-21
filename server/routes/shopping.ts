@@ -7,6 +7,7 @@ import { requireUser, type SessionUser } from '../auth/sessions';
 import { actorOf } from '../auth/apiKeys';
 import { badRequest, conflict, notFound } from '../errors';
 import { canSee } from '../lib/items';
+import { comQuem, quem } from '../lib/assistantInput';
 import { ganharMoedas, reagir } from '../lib/moedas';
 import { logActivity } from '../lib/activity';
 import { DATE_RE, spToday } from '../lib/time';
@@ -52,6 +53,13 @@ export async function shoppingRoutes(app: FastifyInstance) {
   const { db, hub } = app.deps;
   const changed = (u: SessionUser) => hub.publish(u.coupleId, { type: 'shopping.changed', by: u.id });
   const visible = (u: SessionUser) => or(isNull(events.id), eq(events.private, false), eq(events.ownerId, u.id));
+
+  /** No app a lista muda toda hora e não vai para o histórico; o que o assistente faz sempre vai. */
+  async function logAssistant(req: Parameters<typeof actorOf>[0], u: SessionUser, action: string, i: { id: string; name: string; eventId: string | null }) {
+    if (!req.apiKeyId) return;
+    const e = i.eventId ? await loadEvent(db, u, i.eventId) : null;
+    await logActivity(db, u.coupleId, actorOf(req), action, 'shopping', i.id, { name: i.name }, e?.private ? e.ownerId : null);
+  }
 
   async function load(user: SessionUser, id: string) {
     if (!z.uuid().safeParse(id).success) throw notFound('Item não encontrado.');
@@ -110,6 +118,7 @@ export async function shoppingRoutes(app: FastifyInstance) {
         eventId: i.eventId,
         eventDate: i.eventDate,
         eventTitle,
+        ...(req.apiKeyId && { quemPediu: quem(user, i.askedBy), bought: comQuem(user, i.boughtBy && i.boughtAt ? { by: i.boughtBy, at: i.boughtAt } : null) }),
       })),
       trips: await Promise.all(trips.map(async (t) => ({ ...(await tripView(user, t, bought)), eventTitle: t.eventTitle, private: t.private }))),
     };
@@ -117,7 +126,8 @@ export async function shoppingRoutes(app: FastifyInstance) {
 
   app.post('/api/shopping', async (req, reply) => {
     const user = requireUser(req);
-    const b = z.object({ name, qty: qty.default(null), ...where }).parse(req.body);
+    const form = z.object({ name, qty: qty.default(null), ...where });
+    const b = (req.apiKeyId ? form.strict() : form).parse(req.body);
     let eventDate: string | null = null;
     if (b.eventId) {
       const e = await loadEvent(db, user, b.eventId);
@@ -138,21 +148,24 @@ export async function shoppingRoutes(app: FastifyInstance) {
           isNull(shoppingItems.deletedAt),
         ),
       );
-    if (same) return { id: same.id, already: true };
+    if (same) return { id: same.id, already: true, ...(req.apiKeyId && { name: same.name, qty: same.qty, jaExistia: true }) };
     const [i] = await db.insert(shoppingItems).values({ coupleId: user.coupleId, eventId: b.eventId, eventDate, name: b.name, qty: b.qty, askedBy: user.id }).returning();
+    await logAssistant(req, user, 'shopping.added', i);
     changed(user);
-    return reply.code(201).send({ id: i.id, already: false });
+    return reply.code(201).send({ id: i.id, already: false, ...(req.apiKeyId && { name: i.name, qty: i.qty, jaExistia: false }) });
   });
 
   app.patch<{ Params: { id: string } }>('/api/shopping/:id', async (req) => {
     const user = requireUser(req);
     const i = await load(user, req.params.id);
-    const b = z.object({ name: name.optional(), qty: qty.optional(), bought: z.boolean().optional() }).parse(req.body);
+    const form = z.object({ name: name.optional(), qty: qty.optional(), bought: z.boolean().optional() });
+    const b = (req.apiKeyId ? form.strict() : form).parse(req.body);
     const buy = b.bought === true && !i.boughtBy ? { boughtBy: user.id, boughtAt: new Date() } : b.bought === false ? { boughtBy: null, boughtAt: null } : {};
     const set = { ...(b.name !== undefined && { name: b.name }), ...(b.qty !== undefined && { qty: b.qty }), ...buy };
     if (Object.keys(set).length) {
       const [u] = await db.update(shoppingItems).set(set).where(and(eq(shoppingItems.id, i.id), isNull(shoppingItems.tripId))).returning();
       if (!u) throw conflict('stale', 'Esse item já saiu da lista: a compra foi concluída.');
+      await logAssistant(req, user, buy.boughtBy ? 'shopping.bought' : 'boughtBy' in buy && i.boughtBy ? 'shopping.unbought' : 'shopping.updated', u);
       changed(user);
     }
     return { ok: true };

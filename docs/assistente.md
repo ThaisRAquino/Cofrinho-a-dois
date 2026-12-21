@@ -1,6 +1,6 @@
 # Assistente (API do Cofrinho a Dois)
 
-O assistente consulta e **cadastra** informações por você (contas, cartões, carnês, parcelamentos, gastos, entradas, metas, lembretes). Ele **nunca apaga** nada.
+O assistente consulta e **cadastra** informações por você (contas, cartões, carnês, parcelamentos, gastos, entradas, metas, lembretes, agenda, tarefas da casa e lista de compras). Ele **nunca apaga** nada.
 
 ## Chave
 Crie em **Perfil > Assistente** (pede a senha; a chave aparece uma vez). Guarde só no campo seguro de chaves do assistente. Revogue a qualquer momento.
@@ -29,6 +29,10 @@ Crie em **Perfil > Assistente** (pede a senha; a chave aparece uma vez). Guarde 
 | Parcelamentos (situação no mês) | `GET /api/purchases?month=2027-01` |
 | Gastos / entradas do mês | `GET /api/expenses?month=2027-01` / `GET /api/incomes?month=2027-01` |
 | Metas / lembretes | `GET /api/goals` / `GET /api/reminders` |
+| Compromissos de um período (até 62 dias) | `GET /api/agenda?from=2027-01-01&to=2027-01-31` |
+| Contas e assinaturas no dia do vencimento | `GET /api/agenda/finance?from=2027-01-01&to=2027-01-31` |
+| Tarefas da casa cadastradas / o que cai em cada dia (até 42 dias) | `GET /api/chores` / `GET /api/chores/days?from=2027-01-01&to=2027-01-07` |
+| Lista de compras e últimas compras | `GET /api/shopping` |
 
 ## Balanço (dentro de `GET /api/dashboard`)
 - `balance.fixas`: `totalCents`, `paidCents`, `pendingCents`, `overdueCents` (contas fixas).
@@ -91,6 +95,39 @@ No crédito: `"paymentMethod":"credito","cardId":"<id>","installments":3` (entra
 **Meta** `POST /api/goals` → `{"name":"Viagem","targetCents":300000,"squares":30,"mode":"igual","shared":true}`
 **Lembrete** `POST /api/reminders` → `{"title":"Guardar dinheiro","days":[5,20],"hour":9,"shared":true}`
 
+## Agenda, tarefas e compras
+Dias e horas são de São Paulo. Nas respostas, `owner` diz de quem é e `quem` diz quem fez (`eu`, `parceiro` ou `casal`). Campo que não existe é recusado, com o nome dele no erro.
+
+**Compromisso** `POST /api/agenda`
+```json
+{"title":"Dentista","date":"2027-01-05","startTime":"14:00","endTime":"15:00","owner":"eu","category":"saude","place":"Centro","notes":"levar exame","remind":60}
+{"title":"Academia","date":"2027-01-04","startTime":"07:00","owner":"casal","repeat":"dias","weekdays":[1,3,5],"until":"2027-06-30"}
+```
+- Obrigatórios: `title` e `date`. Sem `owner`, é `"eu"`.
+- `category`: `casa`, `compras`, `saude`, `pet`, `trabalho`, `lazer`, `financeiro` ou `outro`.
+- `repeat`: `nao`, `semana` (mesmo dia da semana), `mes` (mesmo dia do mês) ou `dias` (com `weekdays`: 0 = domingo até 6 = sábado). `until` é o último dia.
+- `remind` (minutos antes): `15`, `60` (padrão), `1440` (1 dia) ou `null` (sem aviso).
+- `"private": true` esconde da outra pessoa; só vale com `"owner":"eu"`.
+
+**Corrigir** `PATCH /api/agenda/{id}` com `version` e só o que muda. Se o compromisso se repete, mande também o dia e o alcance:
+```json
+{"startTime":"08:00","version":1,"day":"2027-01-11","scope":"dia"}
+```
+`scope`: `"dia"` (só aquele) ou `"proximos"` (aquele e os seguintes). Se a pessoa não disse, **pergunte antes**. Depois de corrigir, use o `id` e o `version` que vierem na resposta.
+
+**Concluir** `POST /api/agenda/{id}/done` com `{}`; se ele se repete, `{"day":"2027-01-11"}`. Se já estava feito, vem `"already": true`.
+
+**Tarefa da casa** `POST /api/chores`
+```json
+{"title":"Lavar a louça","emoji":"🍽️","kind":"diaria","owner":"casal"}
+{"title":"Limpar a casa","emoji":"🧹","kind":"semanal","weekdays":[1],"owner":"parceiro"}
+```
+Sem `owner`, é dos dois. Corrigir ou pausar: `PATCH /api/chores/{id}` com `version` (`"paused": true` ou `false`). Marcar feita: `POST /api/chores/{id}/done/2027-01-04` com `{}`.
+
+**Lista de compras** `POST /api/shopping` → `{"name":"Leite","qty":"2 caixas"}`. Para a lista de um compromisso, some `"eventId":"<id>"` e, se ele se repete, `"day":"2027-01-11"`. Riscar: `PATCH /api/shopping/{id}` com `{"bought":true}` (`false` devolve para a lista); também aceita `name` e `qty`. Concluir a compra e lançar o valor é feito no app.
+
+O que o assistente marca como feito conta como feito pela dona da chave. Só marque quando ela disser que fez.
+
 ## Importar em lote
 `POST /api/bills/import` e `POST /api/purchases/import` com `{"items":[ ...mesmos campos acima... ]}`. Cada item é tratado sozinho:
 ```json
@@ -103,8 +140,8 @@ No crédito: `"paymentMethod":"credito","cardId":"<id>","installments":3` (entra
 ## Corrigir (sem apagar)
 `PATCH` com o `version` atual do item (vem nas consultas):
 - `PATCH /api/bills/{id}` `{"amountCents":1400,"version":1}` · valor só de um mês: `PATCH /api/bills/{id}/months/2026-12` `{"amountCents":1400,"version":1}`
-- `PATCH /api/cards/{id}`, `/api/purchases/{id}`, `/api/expenses/{id}`, `/api/incomes/{id}`, `/api/goals/{id}`
+- `PATCH /api/cards/{id}`, `/api/purchases/{id}`, `/api/expenses/{id}`, `/api/incomes/{id}`, `/api/goals/{id}`, `/api/agenda/{id}`, `/api/chores/{id}`
 - Marcar conta paga: `POST /api/bills/{id}/months/2026-12/pay` `{}` · Quadradinho: `POST /api/goals/{id}/marks` `{"index":0}`
 
 ## Proibido para o assistente
-Apagar qualquer coisa; mexer em senha, login, perfil, chaves, backup ou configurações; ver ou mexer em itens individuais da outra pessoa. Tudo o que ele faz aparece em **Perfil > Atualizações do sistema > Só do assistente**, com data, para conferir e desfazer.
+Apagar qualquer coisa; mexer em senha, login, perfil, chaves, backup ou configurações; ver ou mexer em itens individuais da outra pessoa (inclusive compromisso escondido e a lista dele); desfazer o que foi marcado como feito; mudar horários de aviso; usar moedinhas ou trocar roupas dos chibizinhos. Tudo o que ele faz aparece em **Perfil > Atualizações do sistema > Só do assistente**, com data, para conferir e desfazer.

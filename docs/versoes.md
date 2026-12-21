@@ -2,6 +2,7 @@
 
 | Versão | O que mudou |
 | --- | --- |
+| 0.16.0 | Assistente na agenda (7ª parte): consulta, cria, corrige e conclui compromissos, tarefas da casa e itens da lista de compras, sem duplicar, sem apagar e sem ver o que é só do outro; em compromisso que se repete, precisa dizer se muda só aquele dia ou os próximos; tudo aparece no histórico do assistente. Telas com muitos bonequinhos abrem rápido (antes podiam travar por alguns segundos) |
 | 0.15.1 | Roupinha de Natal de presente para os dois chibizinhos, já vestida: gorro, blusa com pelinho e cinto, e calça ou saia vermelha. Dá para tirar em Vestir |
 | 0.15.0 | Chibizinhos (6ª parte da Agenda): bonequinho no lugar da foto de perfil, que se mexe o tempo todo (também nos círculos pequenos) e reage em qualquer aba (tarefa, compromisso, compra, conta paga, conta vencendo, gasto, entrada e meta), com opção de desligar; moedinhas por tarefa, compromisso e compra, com valores editáveis; lojinha com prova antes de comprar e itens raros; guarda-roupa; contagem do mês que recomeça todo mês, com histórico. Os desenhos entram por um arquivo enviado dentro do app e nunca ficam no código |
 | 0.14.0 | Lembretes (5ª parte da Agenda): cada compromisso avisa no celular 1 dia, 1 hora ou 15 minutos antes, para quem é dono; resumo da manhã opcional, pelo celular ou por e-mail; horário de silêncio por pessoa (22h às 7h de início), que vale para todos os avisos do dia a dia; tudo escolhido em uma tela só |

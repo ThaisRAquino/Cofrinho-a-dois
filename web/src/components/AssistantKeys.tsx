@@ -40,7 +40,7 @@ export function AssistantKeys() {
     <section className="cartao" aria-labelledby="t-assist">
       <h2 id="t-assist">🤖 Assistente</h2>
       <p className="dica-suave" style={{ marginTop: 0 }}>
-        Permite que um assistente (ex.: Alan) consulte o resumo do mês e lance gastos e entradas por você. Ele não consegue apagar nada nem mexer em senha, login ou backup. Você pode revogar a qualquer momento.
+        Permite que um assistente (ex.: Alan) consulte o resumo do mês, lance gastos e entradas e cuide da agenda, das tarefas e da lista de compras por você. Ele não consegue apagar nada nem mexer em senha, login ou backup. Você pode revogar a qualquer momento.
       </p>
 
       {nova && (

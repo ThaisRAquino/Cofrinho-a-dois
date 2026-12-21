@@ -62,4 +62,19 @@ export function normPurchase(body: unknown) {
   return { body: b };
 }
 
+/** Agenda, tarefas e compras: de quem é, sem nomes. Sem dono é "casal". */
+export const quem = (user: Pick<SessionUser, 'id'>, id: string | null): Owner => (id === null ? 'casal' : id === user.id ? 'eu' : 'parceiro');
+
+/** Quem fez, também sem nomes. */
+export const comQuem = <T extends { by: string | null }>(user: Pick<SessionUser, 'id'>, d: T | null) => (d ? { ...d, quem: quem(user, d.by) } : null);
+
+/** Troca "owner" pelo campo interno (forId ou assigneeId). Sem "owner", usa o padrão, se houver. */
+export async function normFor(db: Db, user: SessionUser, body: unknown, field: 'forId' | 'assigneeId', standard?: Owner) {
+  const b = obj(body);
+  const owner = b.owner ?? (b[field] === undefined ? standard : undefined);
+  delete b.owner;
+  if (owner === undefined) return b;
+  return { ...b, [field]: owner === 'casal' ? null : (await resolveOwner(db, user, owner, true)).ownerId };
+}
+
 export const sameText = (a: string, b: string) => a.trim().toLocaleLowerCase('pt-BR') === b.trim().toLocaleLowerCase('pt-BR');

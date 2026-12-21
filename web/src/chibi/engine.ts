@@ -225,6 +225,8 @@ export class Motor {
         return r;
       });
       this.chars.set(c, p);
+      // Avisa uma vez só, e não uma vez por boneco que estava esperando.
+      p.then(() => this.aoCarregar.forEach((f) => f())).catch(() => this.chars.delete(c));
     }
     return p;
   }
@@ -286,7 +288,7 @@ export class Motor {
   desenhar(ctx: CanvasRenderingContext2D, c: CharData, pose: Pose, look: Look, quadro: { x: number; y: number; w: number; h: number }, W: number, H: number) {
     const T = this.prontos.get(c);
     if (!T) {
-      void this.preparar(c).then(() => this.aoCarregar.forEach((f) => f())).catch(() => {});
+      this.preparar(c).catch(() => {});
       return false;
     }
     const gl = this.gl;

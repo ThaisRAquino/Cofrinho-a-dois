@@ -152,7 +152,7 @@ describe('afazeres da casa', () => {
     expect((await roda(18)).map((x: string[]) => x[0])).toEqual(['ana']);
   });
 
-  it('outro casal não vê nem mexe, e o assistente ainda não tem acesso', async () => {
+  it('outro casal não vê nem mexe, nem pelo assistente', async () => {
     const { a, userA } = await createCouple(ctx);
     const c = await criar(a, { title: 'Só nossa', kind: 'diaria' });
     // move a tarefa para um casal de fora
@@ -162,6 +162,8 @@ describe('afazeres da casa', () => {
     for (const r of [await a.patch(`/api/chores/${c.id}`, { title: 'x', version: 1 }), await a.del(`/api/chores/${c.id}`), await a.post(`/api/chores/${c.id}/done/${HOJE}`), await a.get(`/api/chores/${c.id}/history`)]) expect(r.statusCode).toBe(404);
     const { key } = await createApiKey(ctx.db, userA.id, 'Teste');
     const r = await ctx.app.inject({ method: 'GET', url: '/api/chores', headers: { authorization: `Bearer ${key}` } });
-    expect(r.statusCode).toBe(403);
+    expect(r.json().items).toHaveLength(0);
+    const m = await ctx.app.inject({ method: 'PATCH', url: `/api/chores/${c.id}`, headers: { authorization: `Bearer ${key}`, 'idempotency-key': 'x1' }, payload: { title: 'x', version: 1 } });
+    expect(m.statusCode).toBe(404);
   });
 });
