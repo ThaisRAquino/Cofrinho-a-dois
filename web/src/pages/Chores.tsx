@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { del, get, patch, post, type MeResponse } from '../api';
+import { del, get, patch, post, put, type MeResponse } from '../api';
 import { useMe } from '../hooks';
 import { Avatar } from '../components/Avatar';
 import { Loading, toast } from '../components/Layout';
-import { Barra, Cabecalho, Campo, diaMes, Erro, Escolha, Folha, hojeSP, pessoa, TZ, useAcao, Vazio } from '../ui';
+import { currentSubscription, enablePush, pushSupported } from '../push';
+import { Barra, Cabecalho, Campo, diaMes, Erro, Escolha, Folha, hojeSP, Interruptor, pessoa, TZ, useAcao, Vazio } from '../ui';
 
 interface Feito {
   by: string;
@@ -124,6 +125,7 @@ export function Chores() {
           </button>
         ))}
       </div>
+      {!vazio && aba !== 'semana' && <Avisos />}
       {lista.isLoading && <Loading />}
       {vazio && aba !== 'semana' && (
         <Vazio icone="🧹">
@@ -539,6 +541,85 @@ function Historico({ t }: { t: Tarefa }) {
   );
 }
 
+/* ---------- Avisos no celular ---------- */
+
+const PADRAO = [9, 14, 20];
+const HORAS = Array.from({ length: 15 }, (_, i) => i + 7);
+const textoHoras = (h: number[]) => (h.length === 1 ? `${h[0]}h` : `${h.slice(0, -1).map((x) => `${x}h`).join(', ')} e ${h[h.length - 1]}h`);
+
+/** Linha com os horários dos avisos; tocar abre a janela para mudar. */
+function Avisos() {
+  const q = useQuery({ queryKey: ['chores', 'notify'], queryFn: () => get<{ hours: number[] }>('/api/chores/notify') });
+  const [aberto, setAberto] = useState(false);
+  if (!q.data) return null;
+  const { hours } = q.data;
+  return (
+    <>
+      <button type="button" className="linha-avisos" onClick={() => setAberto(true)}>
+        <span>{hours.length ? `🔔 Avisos às ${textoHoras(hours)}, até ficar tudo feito` : '🔕 Avisos das tarefas desligados'}</span>
+        <u>mudar</u>
+      </button>
+      {aberto && <FolhaAvisos inicial={hours} onClose={() => setAberto(false)} />}
+    </>
+  );
+}
+
+function FolhaAvisos({ inicial, onClose }: { inicial: number[]; onClose: () => void }) {
+  const { busy, erro, setErro, run } = useAcao();
+  const [ligado, setLigado] = useState(inicial.length > 0);
+  const [horas, setHoras] = useState(inicial.length ? inicial : PADRAO);
+  const [aparelho, setAparelho] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (pushSupported()) currentSubscription().then((s) => setAparelho(!!s && Notification.permission === 'granted'), () => {});
+  }, []);
+  const alterna = (h: number) => setHoras((x) => (x.includes(h) ? x.filter((y) => y !== h) : [...x, h].sort((a, b) => a - b)));
+
+  async function salvar() {
+    if (ligado && !horas.length) return setErro('Escolha pelo menos um horário.');
+    if (horas.length > 6) return setErro('Escolha no máximo 6 horários.');
+    if (await run(() => put('/api/chores/notify', { hours: ligado ? horas : [] }), { ok: ligado ? 'Horários salvos.' : 'Avisos desligados.', keys: [['chores', 'notify']] })) onClose();
+  }
+  async function ligarAparelho() {
+    const r = await run(() => enablePush());
+    if (r === 'ok') setAparelho(true);
+    else if (r) setErro('A permissão foi negada. Libere as notificações deste site nas configurações do celular.');
+  }
+
+  return (
+    <Folha titulo="Avisos das tarefas" onClose={onClose}>
+      <p style={{ marginTop: 0 }}>Nos horários escolhidos chega um aviso só, com tudo o que ainda falta para você hoje. Marcou como feita, ela sai do próximo aviso.</p>
+      {aparelho === false && (
+        <div className="alerta info">
+          As notificações estão desligadas neste aparelho.
+          <button type="button" className="botao-link" disabled={busy} onClick={ligarAparelho}>
+            Ligar agora
+          </button>
+        </div>
+      )}
+      <Interruptor checked={ligado} onChange={setLigado}>
+        Avisar das minhas tarefas
+      </Interruptor>
+      {ligado && (
+        <div className="campo">
+          <span className="rotulo">Horários</span>
+          <div className="dias horas" role="group" aria-label="Horários">
+            {HORAS.map((h) => (
+              <button key={h} type="button" aria-pressed={horas.includes(h)} onClick={() => alterna(h)}>
+                {h}h
+              </button>
+            ))}
+          </div>
+          <span className="dica">Das 22h às 7h não chega nenhum aviso de tarefa. Esta escolha vale só para você.</span>
+        </div>
+      )}
+      <Erro msg={erro} />
+      <button type="button" className="botao" disabled={busy} onClick={salvar}>
+        {busy ? 'Salvando...' : 'Salvar'}
+      </button>
+    </Folha>
+  );
+}
+
 /* ---------- No Início ---------- */
 
 export const useSemanaAtual = (hoje: string) => useSemana(segundaDe(hoje));
@@ -588,6 +669,7 @@ export function TarefasDeHoje() {
           <Link to="/afazeres">{lista.data.items.length === 0 ? 'Criar tarefas' : 'Ver a semana'}</Link>
         </p>
       )}
+      {itens.length > 0 && <Avisos />}
     </section>
   );
 }

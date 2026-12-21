@@ -11,6 +11,8 @@ export interface PushMessage {
   url?: string;
   /** Notificações com a mesma tag se substituem no celular (não empilham). */
   tag?: string;
+  /** Por quantas horas ainda faz sentido entregar, se o celular estiver desligado (padrão: 24). */
+  ttlHours?: number;
 }
 
 export interface PushSubscriptionData {
@@ -50,7 +52,7 @@ export function webPusher(keys: VapidKeys, subject: string): Pusher {
       try {
         await sendNotification(sub, JSON.stringify(msg), {
           vapidDetails: { subject, publicKey: keys.publicKey, privateKey: keys.privateKey },
-          TTL: 24 * 3600,
+          TTL: (msg.ttlHours ?? 24) * 3600,
           urgency: 'high',
         });
         return 'ok';

@@ -4,6 +4,7 @@ import { setup, reset, createCouple, type Ctx } from './helpers';
 import { chores } from '../server/db/schema';
 import { createApiKey } from '../server/auth/apiKeys';
 import { addDays, spToday } from '../server/lib/time';
+import { runNotifications } from '../server/notify/scheduler';
 import { fallsOn, weekdayOf } from '../server/routes/chores';
 
 let ctx: Ctx;
@@ -113,6 +114,42 @@ describe('afazeres da casa', () => {
     s = await dias(a, ONTEM, alvo);
     expect(s.flatMap((x) => x.items)).toMatchObject([{ title: 'Lavar a louça', deleted: true, done: { by: userA.id } }]);
     expect((await a.get('/api/chores')).json().items).toHaveLength(0);
+  });
+
+  it('avisa 3 vezes ao dia só o que falta para cada um, e para quando fica tudo feito', async () => {
+    const { a, b, userA } = await createCouple(ctx);
+    const pusher = ctx.app.deps.pusher as any;
+    pusher.sent.length = 0;
+    const sub = (n: string) => ({ endpoint: `https://push.example.com/${n}`, keys: { p256dh: 'x'.repeat(20), auth: 'y'.repeat(12) } });
+    await a.post('/api/push/subscribe', sub('ana'));
+    await b.post('/api/push/subscribe', sub('bia'));
+    const louca = await criar(a, { title: 'Louça', emoji: '🍽️', kind: 'diaria', assigneeId: userA.id });
+    const casa = await criar(a, { title: 'Casa', emoji: '🧹', kind: 'semanal', weekdays: [weekdayOf(HOJE)] });
+    await criar(a, { title: 'Amanhã', kind: 'semanal', weekdays: [weekdayOf(addDays(HOJE, 1))] });
+    const roda = async (h: number, min = 0) => {
+      pusher.sent.length = 0;
+      await runNotifications(ctx.db, pusher, new Date(`${HOJE}T${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}:00-03:00`));
+      return pusher.sent.map((s: any) => [s.endpoint.split('/').pop(), s.msg.title, s.msg.body]).sort();
+    };
+    const toque = '. Toque para marcar como feita.';
+    expect(await roda(8)).toEqual([]);
+    expect(await roda(9)).toEqual([
+      ['ana', 'Hoje tem 2 tarefas para você 💜', `🧹 Casa e 🍽️ Louça${toque}`],
+      ['bia', 'Hoje tem 1 tarefa para você 💜', `🧹 Casa${toque}`],
+    ]);
+    expect(await roda(9, 30)).toEqual([]); // uma vez por horário
+    await b.post(`/api/chores/${casa.id}/done/${HOJE}`);
+    expect(await roda(14)).toEqual([['ana', 'Ainda falta 1 tarefa hoje', `🍽️ Louça${toque}`]]);
+    await b.post(`/api/chores/${louca.id}/done/${HOJE}`); // o outro fez: também para
+    expect(await roda(20)).toEqual([]);
+
+    // cada pessoa muda os próprios horários; vazio desliga; nada de madrugada
+    await b.del(`/api/chores/${casa.id}/done/${HOJE}`);
+    expect((await a.put('/api/chores/notify', { hours: [18, 7, 18] })).json()).toEqual({ hours: [7, 18] });
+    expect((await a.put('/api/chores/notify', { hours: [23] })).statusCode).toBe(400);
+    expect((await b.put('/api/chores/notify', { hours: [] })).statusCode).toBe(200);
+    expect((await b.get('/api/chores/notify')).json()).toEqual({ hours: [] });
+    expect((await roda(18)).map((x: string[]) => x[0])).toEqual(['ana']);
   });
 
   it('outro casal não vê nem mexe, e o assistente ainda não tem acesso', async () => {

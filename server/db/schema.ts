@@ -37,6 +37,8 @@ export const users = pgTable(
     termsVersion: integer('terms_version').notNull().default(0),
     termsAcceptedAt: timestamp('terms_accepted_at', { withTimezone: true }), // 'claro' | 'escuro' | 'sistema' (cada pessoa escolhe)
     avatarKey: text('avatar_key'),
+    /** Horas do dia em que a pessoa é avisada das tarefas que faltam (vazio = desligado). */
+    choreNotifyHours: text('chore_notify_hours').notNull().default('9,14,20'),
     coupleId: uuid('couple_id')
       .notNull()
       .references(() => couples.id),

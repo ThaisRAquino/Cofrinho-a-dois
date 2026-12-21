@@ -95,6 +95,12 @@ test('criar, ticar, ver quem fez, editar, pausar e apagar', async ({ browser }) 
   await expect(a.getByText('Conta de luz')).toBeVisible({ timeout: 10_000 });
   await a.waitForTimeout(3800);
   await shot(a, 'a7-inicio');
+  // Cada um escolhe os horários dos avisos
+  await a.getByRole('button', { name: /Avisos às 9h, 14h e 20h/ }).click();
+  await a.getByRole('button', { name: '20h', exact: true }).click();
+  await a.getByRole('button', { name: '19h', exact: true }).click();
+  await a.getByRole('button', { name: 'Salvar', exact: true }).click();
+  await expect(a.getByRole('button', { name: /Avisos às 9h, 14h e 19h/ })).toBeVisible();
   await a.getByRole('button', { name: 'Marcar "Limpar a casa" como feita' }).click();
   await expect(a.getByText(/é dia de/)).toHaveCount(0);
   await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Finanças' }).click();

@@ -53,6 +53,15 @@ const view = (c: Chore) => ({
   version: c.version,
 });
 
+/** Avisos só de dia: das 22h às 7h ninguém é incomodado. */
+const notifyInput = z.object({
+  hours: z
+    .array(z.number().int().min(7, 'Entre 7h e 21h.').max(21, 'Entre 7h e 21h.'))
+    .max(6, 'No máximo 6 avisos por dia.')
+    .transform((h) => [...new Set(h)].sort((a, b) => a - b)),
+});
+export const parseHours = (s: string) => (s ? s.split(',').map(Number) : []);
+
 const doneView = (d: Done) => ({ by: d.doneBy, at: d.doneAt });
 
 /** Afazeres da casa: tarefas de todo dia e da semana, com responsável e registro de quem fez. */
@@ -127,6 +136,19 @@ export async function choreRoutes(app: FastifyInstance) {
       return { date, items };
     });
     return { today: spToday(), days };
+  });
+
+  /** Horários dos avisos das tarefas: cada pessoa escolhe os seus. */
+  app.get('/api/chores/notify', async (req) => {
+    const user = requireUser(req);
+    return { hours: parseHours(user.choreNotifyHours) };
+  });
+
+  app.put('/api/chores/notify', async (req) => {
+    const user = requireUser(req);
+    const { hours } = notifyInput.parse(req.body);
+    await db.update(users).set({ choreNotifyHours: hours.join(',') }).where(eq(users.id, user.id));
+    return { hours };
   });
 
   app.get<{ Params: { id: string } }>('/api/chores/:id/history', async (req) => {

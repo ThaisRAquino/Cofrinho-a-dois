@@ -1657,3 +1657,31 @@ details > summary.botao-link {
   justify-content: space-between;
   gap: 10px;
 }
+
+.linha-avisos {
+  font: inherit;
+  font-size: 14px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  border: none;
+  background: none;
+  color: var(--texto-suave);
+  cursor: pointer;
+}
+.linha-avisos u {
+  color: var(--link);
+}
+.cartao > .linha-avisos {
+  margin-top: 10px;
+  padding-bottom: 0;
+  border-top: 1px solid var(--lilas-100);
+}
+.dias.horas {
+  grid-template-columns: repeat(5, 1fr);
+}
