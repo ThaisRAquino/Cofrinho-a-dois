@@ -51,7 +51,7 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await expect(b.getByText('Bruno 💜')).toBeVisible();
 
   // A vê que B entrou, sem recarregar
-  await expect(a.getByText('estão conectados')).toBeVisible({ timeout: 10_000 });
+  await expect(a.getByRole('img', { name: 'Bruno' })).toBeVisible({ timeout: 10_000 });
   await shot(a, '04-casal-conectado');
 
   // B muda o nome; aparece no celular de A na hora
@@ -61,7 +61,7 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await b.getByRole('button', { name: 'Salvar', exact: true }).click();
   await expect(b.getByText('Perfil salvo!')).toBeVisible();
   await shot(b, '05-perfil');
-  await expect(a.locator('section', { hasText: 'estão conectados' }).getByText('Bruninho')).toBeVisible({ timeout: 10_000 });
+  await expect(a.getByRole('img', { name: 'Bruninho' })).toBeVisible({ timeout: 10_000 });
   await shot(a, '06-tempo-real');
 
   // Sessão continua depois de fechar e abrir o app
@@ -92,6 +92,7 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
 
   // ---------- Módulos: contas, gastos, metas, entradas, painel ----------
   // Ana cadastra uma conta do casal; Bruninho vê na hora
+  await a.getByRole('link', { name: 'Finanças' }).first().click();
   await a.getByRole('link', { name: 'Contas' }).first().click();
   await a.getByRole('button', { name: '+ Nova conta' }).click();
   await a.getByLabel('Nome da conta').fill('Aluguel');
@@ -162,7 +163,7 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await a.getByRole('button', { name: 'Lançar gasto' }).click();
   await expect(a.getByText('Gasto lançado.')).toBeVisible();
   // Parcelas: cadastro único (cartão só com o nome; carnê com vencimento já cria a conta fixa)
-  await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Parcelas' }).click();
+  await a.getByRole('navigation', { name: 'Finanças' }).getByRole('link', { name: 'Parcelas' }).click();
   await a.getByRole('button', { name: '+ Parcelado' }).click();
   await a.getByLabel('O que foi parcelado').fill('Geladeira');
   await a.getByLabel('Em qual cartão?').fill('Roxinho');
@@ -202,7 +203,7 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await a.getByRole('button', { name: '✓ Marcar como paga' }).click();
   await expect(a.getByText(/Geladeira/).last()).toBeVisible();
   await a.getByRole('button', { name: 'Fechar' }).click();
-  await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Parcelas' }).click();
+  await a.getByRole('navigation', { name: 'Finanças' }).getByRole('link', { name: 'Parcelas' }).click();
   await expect(a.locator('.item', { hasText: 'Armário da cozinha' }).getByText('faltam 7 parcelas')).toBeVisible();
   await expect(a.locator('.item', { hasText: 'Geladeira' }).getByText('faltam 2 parcelas')).toBeVisible();
   // Conta fixa marcada como boleto parcelado (pela tela de Contas) também cria as parcelas
@@ -216,7 +217,7 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await a.getByLabel('Nº da parcela deste mês').fill('2');
   await a.getByRole('button', { name: 'Cadastrar conta' }).click();
   await expect(a.getByText('Conta cadastrada.')).toBeVisible();
-  await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Parcelas' }).click();
+  await a.getByRole('navigation', { name: 'Finanças' }).getByRole('link', { name: 'Parcelas' }).click();
   await expect(a.locator('.item', { hasText: 'Curso de inglês' }).getByText('faltam 5 parcelas')).toBeVisible();
   await expect(a.getByText('Ainda falta pagar')).toBeVisible();
   await shot(a, '16-parcelas');
@@ -228,27 +229,24 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await expect(a.getByText('Parcelado atualizado.')).toBeVisible();
   await expect(a.locator('.item', { hasText: 'Geladeira nova' }).getByText('faltam 2 parcelas')).toBeVisible();
   // Previsão das faturas e adiantar parcela
-  await expect(a.getByRole('heading', { name: 'Previsão das faturas' })).toBeVisible();
+  await expect(a.locator('summary', { hasText: 'Previsão das faturas' })).toBeVisible();
   await a.locator('.item', { hasText: 'Geladeira nova' }).click();
   await a.getByRole('button', { name: 'Adiantar 1 parcela' }).click();
   await expect(a.getByText('Liberou R$ 250,00 nas próximas faturas.')).toBeVisible();
   await expect(a.locator('.item', { hasText: 'Geladeira nova' }).getByText('falta 1 parcela')).toBeVisible();
   await shot(a, '16b-previsao');
   // Balanço do mês em Contas e no Início
-  await a.goto('/contas');
-  await expect(a.getByRole('heading', { name: /Balanço de/ })).toBeVisible();
-  await a.goto('/');
-  await expect(a.getByRole('heading', { name: /Balanço de/ })).toBeVisible();
-  await expect(a.getByRole('heading', { name: /Cartão de crédito/ })).toBeVisible();
+  await a.goto('/financas');
+  await expect(a.getByRole('heading', { name: 'Para onde foi' })).toBeVisible();
+  await expect(a.getByRole('heading', { name: /Próxima fatura do cartão/ })).toBeVisible();
   await shot(a, '16c-balanco');
-  await a.getByRole('heading', { name: /Cartão de crédito/ }).scrollIntoViewIfNeeded();
+  await a.getByRole('heading', { name: /Próxima fatura do cartão/ }).scrollIntoViewIfNeeded();
   await shot(a, '16d-credito');
   // Conferidor: refaz as contas e tudo bate
   await a.getByRole('link', { name: /conferir cálculos/ }).click();
   await expect(a.getByText('Tudo certo ✓')).toBeVisible();
   await shot(a, '16e-conferir');
-  await a.goto('/');
-  await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Parcelas' }).click();
+  await a.getByRole('navigation', { name: 'Finanças' }).getByRole('link', { name: 'Parcelas' }).click();
   // Aba Cartões: só fechamento e vencimento, com a conta ligada em Contas
   await a.getByRole('tab', { name: 'Cartões (fechamento)' }).click();
   await expect(a.locator('.item', { hasText: 'Roxinho' }).getByText(/Fecha dia 25 · vence dia 5/)).toBeVisible();
@@ -291,8 +289,16 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await shot(a, '17-meta');
 
   // Painel na tela inicial
+  // Início: só o que falta pagar (o aluguel já foi pago) e o resumo de cada aba
   await a.getByRole('link', { name: 'Início' }).click();
-  await expect(a.getByText('Entradas x saídas')).toBeVisible();
+  const pagar = a.locator('section', { hasText: 'A pagar em' });
+  await expect(pagar.getByText('Internet')).toBeVisible();
+  await expect(pagar.getByText('Aluguel')).toHaveCount(0);
+  await expect(a.getByText('Para onde foi')).toHaveCount(0);
+  await expect(a.getByRole('link', { name: /Metas.*Viagem/ })).toBeVisible();
+  await shot(a, '18-inicio');
+  await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Finanças' }).click();
+  await expect(a.getByText('Para onde foi')).toBeVisible();
   await shot(a, '18-painel-pre');
   await expect(a.getByText('Maiores gastos do mês')).toBeVisible();
   await expect(a.getByText('Últimas novidades')).toHaveCount(0);

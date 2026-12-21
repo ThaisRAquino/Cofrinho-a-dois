@@ -250,7 +250,6 @@ function Parcelas({ onNovo }: { onNovo: () => void }) {
           ))}
         </section>
       )}
-      {prev.data && <Previsao meses={prev.data.months} />}
       {ativas.length === 0 ? (
         <Vazio icone="🧩">
           Cadastre o que está parcelado: no cartão (só o nome do cartão), em carnê ou em boleto. As parcelas diminuem sozinhas quando a conta é paga em Contas.
@@ -263,7 +262,7 @@ function Parcelas({ onNovo }: { onNovo: () => void }) {
         <p className="dica-suave">Não precisa marcar nada aqui: quando a conta do cartão, do carnê ou do boleto é paga em Contas, a parcela baixa sozinha.</p>
       )}
       {grupos.map((g) => (
-        <Grupo key={g.chave} titulo={g.titulo} qtd={g.ps.length} total={g.ps.reduce((t, p) => t + (p.currentAmountCents ?? 0), 0)}>
+        <Grupo key={g.chave} titulo={g.titulo} qtd={g.ps.length} total={grupos.length > 1 ? g.ps.reduce((t, p) => t + (p.currentAmountCents ?? 0), 0) : undefined} id={`parcelas-${g.chave}`} aberto>
           <ul className="itens">
             {g.ps.map((p) => {
               const c = cartaoDe(p.cardId);
@@ -293,6 +292,7 @@ function Parcelas({ onNovo }: { onNovo: () => void }) {
           </ul>
         </Grupo>
       ))}
+      {prev.data && <Previsao meses={prev.data.months} />}
       {aberta && <DetalheCompra p={aberta} card={cartaoDe(aberta.cardId)} onClose={() => setAberta(null)} />}
     </>
   );

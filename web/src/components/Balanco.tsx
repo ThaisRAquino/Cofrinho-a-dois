@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { brl, Escolha, Grupo, nomeMes, nomeMesCurto } from '../ui';
+import { Barra, brl, Escolha, Grupo, nomeMes, nomeMesCurto } from '../ui';
 
 export interface Balance {
   month: string;
@@ -33,83 +33,99 @@ export interface ForecastMonth {
 
 const cap = (s: string) => s.replace(/^./, (c) => c.toUpperCase());
 
-/** Balanço do mês: contas fixas, cartões e gastos, sem contar nada duas vezes. */
-export function Balanco({ b, vs, temParceiro }: { b: Balance; vs?: VsPrevious; temParceiro: boolean }) {
-  const subiu = vs && vs.diffCents > 0;
+/** O número principal do mês: o que entrou, o que saiu e o que sobra. */
+export function SaldoDoMes({ entradas, saidas, saldo, atrasadas, mes }: { entradas: number; saidas: number; saldo: number; atrasadas: number; mes: string }) {
+  const max = Math.max(entradas, saidas, 1);
+  const pct = entradas ? Math.round((saidas / entradas) * 100) : 0;
   return (
-    <section className="cartao balanco" aria-labelledby="t-balanco">
-      <h2 id="t-balanco">Balanço de {nomeMes(b.month, false)}</h2>
-      <div className="balanco-total">
-        <span>Total do mês</span>
-        <b>{brl(b.totalCents)}</b>
-        {vs && vs.totalCents > 0 && (
-          <small className={subiu ? 'vermelho' : 'verde'}>
-            {vs.diffCents === 0
-              ? `Igual a ${nomeMes(vs.month, false)}`
-              : `${subiu ? '▲ subiu' : '▼ desceu'} ${brl(Math.abs(vs.diffCents))}${vs.diffPct !== null ? ` (${Math.abs(vs.diffPct).toLocaleString('pt-BR')}%)` : ''} em relação a ${nomeMes(vs.month, false)}`}
-          </small>
-        )}
-      </div>
-      <div className="balanco-linhas">
-        <Linha titulo="🧾 Contas fixas" pago={b.fixas.paidCents} falta={b.fixas.pendingCents} atrasado={b.fixas.overdueCents} />
-        <Linha titulo="💳 Cartões" pago={b.cartoes.paidCents} falta={b.cartoes.pendingCents} atrasado={b.cartoes.overdueCents} />
-        {b.carnes.totalCents > 0 && <Linha titulo="📄 Carnês fora de Contas" pago={b.carnes.paidCents} falta={b.carnes.totalCents - b.carnes.paidCents} atrasado={0} />}
-        <div className="balanco-linha">
-          <b>🛒 Gastos fora do cartão</b>
-          <span>
-            {brl(b.avulsos.totalCents)}{' '}
-            <small className="dica-suave">
-              ({b.avulsos.count} gasto{b.avulsos.count === 1 ? '' : 's'}, Pix/débito/dinheiro)
-            </small>
-          </span>
+    <section className="cartao" aria-labelledby="t-saldo">
+      <h2 id="t-saldo" className="rotulo-numero">
+        Saldo de {nomeMes(mes, false)}
+      </h2>
+      <div className={`detalhe-valor ${saldo < 0 ? 'vermelho' : ''}`}>{brl(saldo)}</div>
+      <div className="comparar">
+        <Link to={`/entradas?mes=${mes}`} className="lin">
+          <span>Entradas</span>
+          <Barra pct={(entradas / max) * 100} cor="var(--sucesso)" />
+          <b>{brl(entradas)}</b>
+        </Link>
+        <div className="lin">
+          <span>Saídas</span>
+          <Barra pct={(saidas / max) * 100} cor={saldo < 0 ? 'var(--erro)' : 'var(--roxo-500)'} />
+          <b>{brl(saidas)}</b>
         </div>
-        {b.assinaturas.totalCents > 0 && (
-          <div className="balanco-linha">
-            <b>🔁 Assinaturas</b>
-            <span>
-              {brl(b.assinaturas.totalCents)}{' '}
-              <small className="dica-suave">
-                {b.assinaturas.creditCents > 0 ? `(${brl(b.assinaturas.creditCents)} no cartão, já dentro da conta do cartão)` : ''}
-              </small>
-            </span>
-          </div>
-        )}
       </div>
-      {temParceiro && (
-        <div className="resumo" style={{ gridTemplateColumns: '1fr 1fr', margin: '10px 0 0' }}>
-          <div>
-            <small>🔒 Só meu</small>
-            <b>{brl(b.byScope.meuCents)}</b>
-          </div>
-          <div>
-            <small>💜 Do casal</small>
-            <b>{brl(b.byScope.casalCents)}</b>
-          </div>
-        </div>
+      {atrasadas > 0 && (
+        <p className="aviso-saldo vermelho">
+          <Link to={`/contas?mes=${mes}`} className="vermelho">
+            ⚠️ {atrasadas === 1 ? 'Há 1 conta atrasada' : `Há ${atrasadas} contas atrasadas`}
+          </Link>
+        </p>
       )}
-      <p className="dica-suave" style={{ marginBottom: 0 }}>
-        Compra no crédito entra pela conta do cartão em Contas, então não conta duas vezes.
+      <p className="aviso-saldo">
+        {entradas === 0
+          ? 'Lancem as entradas do mês para ver quanto sobra.'
+          : saldo < 0
+            ? 'As saídas passaram das entradas. Vale rever o que pode ser adiado.'
+            : pct >= 90
+              ? `As saídas usam ${pct}% das entradas. Margem apertada.`
+              : `As saídas usam ${pct}% das entradas.`}
       </p>
     </section>
   );
 }
 
-function Linha({ titulo, pago, falta, atrasado }: { titulo: string; pago: number; falta: number; atrasado: number }) {
+/** As saídas do mês, divididas. As linhas somam exatamente o total de saídas do quadro de cima. */
+export function ParaOndeFoi({ b, vs }: { b: Balance; vs: VsPrevious }) {
+  const mes = `?mes=${b.month}`;
+  const linhas: { titulo: string; to: string; total: number; falta?: number; atrasado?: number; extra?: string }[] = [
+    { titulo: '🧾 Contas fixas', to: `/contas${mes}`, total: b.fixas.totalCents, falta: b.fixas.pendingCents, atrasado: b.fixas.overdueCents },
+    { titulo: '💳 Cartões', to: `/contas${mes}`, total: b.cartoes.totalCents, falta: b.cartoes.pendingCents - b.cartoes.overdueCents, atrasado: b.cartoes.overdueCents },
+    { titulo: '📄 Carnês fora de Contas', to: '/parcelas', total: b.carnes.totalCents, falta: b.carnes.totalCents - b.carnes.paidCents },
+    { titulo: '🛒 Gastos', to: `/gastos${mes}`, total: b.avulsos.totalCents, extra: 'Pix, débito e dinheiro' },
+    { titulo: '🔁 Assinaturas', to: '/assinaturas', total: b.assinaturas.outsideCents, extra: 'fora do cartão' },
+  ].filter((l) => l.total > 0);
+  if (linhas.length === 0) return null;
   return (
-    <div className="balanco-linha">
-      <b>{titulo}</b>
-      <span>
-        <span className="verde">pago {brl(pago)}</span>
-        {' · '}
-        <span>falta {brl(falta)}</span>
-        {atrasado > 0 && (
-          <>
-            {' · '}
-            <span className="vermelho">atrasado {brl(atrasado)}</span>
-          </>
-        )}
-      </span>
-    </div>
+    <section className="cartao" aria-labelledby="t-onde">
+      <h2 id="t-onde">Para onde foi</h2>
+      {vs.totalCents > 0 && (
+        <p className="aviso-saldo" style={{ marginTop: 0 }}>
+          {vs.diffCents === 0 ? (
+            `Igual a ${nomeMes(vs.month, false)}`
+          ) : (
+            <span className={vs.diffCents > 0 ? 'vermelho' : 'verde'}>
+              {vs.diffCents > 0 ? '▲' : '▼'} {brl(Math.abs(vs.diffCents))} {vs.diffCents > 0 ? 'a mais' : 'a menos'} que em {nomeMes(vs.month, false)}
+            </span>
+          )}
+        </p>
+      )}
+      <ul className="onde-foi">
+        {linhas.map((l) => (
+          <li key={l.titulo}>
+            <Link to={l.to}>
+              <span className="linha-valor">
+                <b>{l.titulo}</b>
+                <b>{brl(l.total)}</b>
+              </span>
+              <Barra pct={(l.total / b.totalCents) * 100} />
+              <small>
+                {l.extra ??
+                  (!l.falta && !l.atrasado ? (
+                    <span className="verde">tudo pago ✓</span>
+                  ) : (
+                    <>
+                      {!!l.falta && (l.falta === l.total ? 'a pagar' : `falta ${brl(l.falta)}`)}
+                      {!!l.falta && !!l.atrasado && ' · '}
+                      {!!l.atrasado && <span className="vermelho">{l.atrasado === l.total ? 'atrasado' : `atrasado ${brl(l.atrasado)}`}</span>}
+                    </>
+                  ))}
+              </small>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -147,8 +163,7 @@ export function Previsao({ meses, compacto }: { meses: ForecastMonth[]; compacto
   const max = Math.max(1, ...linhas.map((l) => l.cents));
   if (meses.every((m) => m.totalCents === 0)) return null;
   return (
-    <section className="cartao previsao" aria-labelledby="t-prev">
-      <h2 id="t-prev">Previsão das faturas</h2>
+    <Grupo titulo="📈 Previsão das faturas" id="previsao-faturas">
       <p className="dica-suave" style={{ marginTop: 0 }}>
         Quanto já está comprometido em cada mês com parcelas{linhas.some((l) => l.avulsos) ? ' e compras à vista no crédito' : ''}. Muda sozinho quando vocês adiantam ou quitam.
       </p>
@@ -176,7 +191,7 @@ export function Previsao({ meses, compacto }: { meses: ForecastMonth[]; compacto
           </li>
         ))}
       </ul>
-    </section>
+    </Grupo>
   );
 }
 
@@ -201,29 +216,20 @@ export interface Credit {
   }[];
 }
 
-/** Cartão de crédito: fatura deste mês (paga ou não) e quanto já está lançado para a do mês que vem. */
+/** Quanto já está lançado para a próxima fatura. A deste mês está em "Para onde foi" (Cartões). */
 export function CartaoCredito({ c }: { c: Credit }) {
   if (c.cards.length === 0) return null;
-  const faltaAgora = c.thisMonthCents - c.thisMonthPaidCents;
+  const um = c.cards.length === 1;
   return (
     <section className="cartao" aria-labelledby="t-credito">
-      <h2 id="t-credito">💳 Cartão de crédito</h2>
-      <div className="resumo" style={{ gridTemplateColumns: '1fr 1fr', marginBottom: 8 }}>
-        <div className={faltaAgora > 0 ? '' : 'ok'}>
-          <small>Fatura que vence em {nomeMes(c.month, false)}</small>
-          <b>{brl(c.thisMonthCents)}</b>
-          <small>{faltaAgora > 0 ? `falta pagar ${brl(faltaAgora)}` : 'tudo pago ✓'}</small>
-        </div>
-        <div>
-          <small>Fatura atual (vence em {nomeMes(c.nextMonth, false)})</small>
-          <b>{brl(c.nextMonthCents)}</b>
-          <small>soma tudo que já foi lançado</small>
-        </div>
-      </div>
+      <h2 id="t-credito" className="rotulo-numero">
+        💳 Próxima fatura do cartão, vence em {nomeMes(c.nextMonth, false)}
+      </h2>
+      <div className="detalhe-valor">{brl(c.nextMonthCents)}</div>
       {c.cards.map((k) => {
         const dups = k.nextMonth.items.filter((i) => i.duplicate).length;
         return (
-          <Grupo key={k.cardId} id={`credito-${k.cardId}`} titulo={`💳 ${k.cardName}${dups ? ' ⚠️' : ''}`} qtd={k.nextMonth.items.length} total={k.nextMonth.launchedCents} tom={dups ? 'alerta' : undefined}>
+          <Grupo key={k.cardId} id={`credito-${k.cardId}`} titulo={`💳 ${k.cardName}${dups ? ' ⚠️' : ''}`} qtd={k.nextMonth.items.length} total={um ? undefined : k.nextMonth.launchedCents} tom={dups ? 'alerta' : undefined}>
             <p className="dica-suave" style={{ marginTop: 0 }}>
               {cap(nomeMes(c.month, false))}:{' '}
               {k.thisMonth.billCents === null ? `${brl(k.thisMonth.launchedCents)} lançado` : `${brl(k.thisMonth.billCents)} ${k.thisMonth.paid ? '· paga ✓' : '· a pagar'}`}
@@ -250,12 +256,6 @@ export function CartaoCredito({ c }: { c: Credit }) {
           </Grupo>
         );
       })}
-      <p className="dica-suave" style={{ marginBottom: 0 }}>
-        A fatura atual soma parcelas, compras no crédito e assinaturas já lançadas. Ela cresce conforme vocês registram novos gastos no cartão.{' '}
-        <Link to="/conferir" className="botao-link">
-          🤖 conferir cálculos
-        </Link>
-      </p>
     </section>
   );
 }

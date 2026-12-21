@@ -46,6 +46,13 @@ const ACOES: Record<string, string> = {
   'income.created': 'lançou a entrada',
   'income.updated': 'alterou a entrada',
   'income.deleted': 'excluiu a entrada',
+  'chore.created': 'criou a tarefa',
+  'chore.updated': 'alterou a tarefa',
+  'chore.paused': 'pausou a tarefa',
+  'chore.resumed': 'retomou a tarefa',
+  'chore.deleted': 'apagou a tarefa',
+  'chore.done': 'fez a tarefa',
+  'chore.undone': 'desmarcou a tarefa',
   'assistant.key_created': 'criou uma chave do assistente',
   'assistant.key_revoked': 'revogou uma chave do assistente',
 };

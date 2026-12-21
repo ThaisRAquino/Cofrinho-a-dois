@@ -141,6 +141,7 @@ export async function runChecks(app: FastifyInstance, req: FastifyRequest, user:
   }
 
   // 6. Entradas x saídas.
+  checks.push(check('Entradas x saídas', 'Saídas = total do balanço do mês', b.totalCents, d.outCents, 'O mesmo total nas duas contas.'));
   checks.push(check('Entradas x saídas', 'Saldo = entradas − saídas', d.incomeCents - d.outCents, d.balanceCents, 'Entradas menos saídas do mês.'));
 
   return { month: m, ok: checks.every((c) => c.ok), checkedAt: new Date().toISOString(), checks };

@@ -1481,3 +1481,179 @@ details > summary.botao-link {
 .grupo.ok > summary b {
   color: var(--sucesso);
 }
+
+/* Afazeres da casa */
+.afazeres {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.afazeres li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--lilas-100);
+}
+.afazeres li:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+.afazeres .meio {
+  flex: 1;
+  min-width: 0;
+}
+.nome-tarefa {
+  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.afazeres small {
+  color: var(--texto-suave);
+  font-size: 13px;
+}
+.afazeres .feita .nome-tarefa {
+  text-decoration: line-through;
+  color: var(--texto-suave);
+}
+.tique {
+  font: inherit;
+  font-size: 22px;
+  font-weight: 800;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  padding: 0;
+  border-radius: 50%;
+  border: 2.5px solid var(--lilas-400);
+  background: var(--superficie);
+  color: #fff;
+  cursor: pointer;
+  transition: transform 0.15s;
+}
+.tique:active {
+  transform: scale(0.9);
+}
+.tique:disabled {
+  cursor: default;
+}
+.tique:disabled:not([aria-pressed='true']) {
+  border-style: dashed;
+  opacity: 0.5;
+}
+.dia-semana.hoje {
+  border: 2px solid var(--roxo-600);
+}
+.dia-semana h2 small {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--texto-suave);
+}
+.dia-semana summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--texto-suave);
+  list-style: none;
+}
+.dia-semana summary::-webkit-details-marker {
+  display: none;
+}
+.nada {
+  margin: 0;
+  font-size: 15px;
+  color: var(--texto-suave);
+}
+.modulo:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.do-dia {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--lilas-100);
+  border: 1.5px solid var(--lilas-400);
+}
+.do-dia .afazeres {
+  margin-top: 2px;
+}
+.recadinho {
+  margin: 0 0 14px;
+  padding: 14px 16px;
+  border-radius: var(--raio);
+  background: linear-gradient(135deg, var(--lilas-100), var(--lilas-200));
+  font-weight: 600;
+}
+.sub-abas {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  margin-bottom: 14px;
+  border-bottom: 1.5px solid var(--borda);
+}
+.sub-abas a {
+  flex: 1 0 auto;
+  min-height: 44px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  text-decoration: none;
+  color: var(--texto-suave);
+  border-bottom: 3px solid transparent;
+}
+.sub-abas a.ativo {
+  color: var(--link);
+  font-weight: 700;
+  border-bottom-color: var(--roxo-600);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tique {
+    transition: none;
+  }
+}
+
+/* Resumo de Finanças */
+.rotulo-numero {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--texto-suave);
+  margin: 0;
+}
+.aviso-saldo {
+  margin: 8px 0 0;
+  font-size: 15px;
+  color: var(--texto-suave);
+}
+.comparar a.lin {
+  color: inherit;
+  text-decoration: none;
+}
+.onde-foi {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.onde-foi li + li {
+  margin-top: 14px;
+}
+.onde-foi a {
+  display: grid;
+  gap: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+.onde-foi small {
+  font-size: 13px;
+  color: var(--texto-suave);
+}
+.linha-valor {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}

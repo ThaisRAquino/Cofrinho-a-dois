@@ -5,10 +5,20 @@ import { Footer } from './Footer';
 import { Welcome } from './Welcome';
 import { get } from '../api';
 
+/** Abas de dentro de Finanças: caminho, nome e outras telas que pertencem à mesma aba. */
+const ABAS_FINANCAS: [string, string, string[]][] = [
+  ['/financas', 'Resumo', ['/conferir', '/lembretes']],
+  ['/contas', 'Contas', []],
+  ['/parcelas', 'Parcelas', []],
+  ['/gastos', 'Gastos', ['/entradas', '/assinaturas']],
+  ['/metas', 'Metas', []],
+];
+
 export function Layout() {
   const online = useOnline();
   const live = useRealtime(true);
   const location = useLocation();
+  const emFinancas = ABAS_FINANCAS.some(([to, , outras]) => location.pathname === to || location.pathname.startsWith(`${to}/`) || outras.includes(location.pathname));
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [location.pathname]);
@@ -45,6 +55,15 @@ export function Layout() {
     <>
       {!online && <div className="faixa-offline" role="status">Sem internet. O que você fizer será enviado quando a conexão voltar.</div>}
       <main className="app">
+        {emFinancas && (
+          <nav className="sub-abas" aria-label="Finanças">
+            {ABAS_FINANCAS.map(([to, nome, outras]) => (
+              <NavLink key={to} to={to} className={({ isActive }) => (isActive || outras.includes(location.pathname) ? 'ativo' : '')}>
+                {nome}
+              </NavLink>
+            ))}
+          </nav>
+        )}
         <Outlet context={{ live }} />
         <Footer />
       </main>
@@ -54,21 +73,13 @@ export function Layout() {
           <span className="icone" aria-hidden>🏠</span>
           Início
         </NavLink>
-        <NavLink to="/contas" className={({ isActive }) => (isActive ? 'ativo' : '')}>
-          <span className="icone" aria-hidden>🧾</span>
-          Contas
+        <NavLink to="/afazeres" className={({ isActive }) => (isActive ? 'ativo' : '')}>
+          <span className="icone" aria-hidden>🧹</span>
+          Afazeres
         </NavLink>
-        <NavLink to="/parcelas" className={({ isActive }) => (isActive ? 'ativo' : '')}>
-          <span className="icone" aria-hidden>💳</span>
-          Parcelas
-        </NavLink>
-        <NavLink to="/gastos" className={({ isActive }) => (isActive || location.pathname === '/entradas' || location.pathname === '/assinaturas' ? 'ativo' : '')}>
-          <span className="icone" aria-hidden>🛒</span>
-          Gastos
-        </NavLink>
-        <NavLink to="/metas" className={({ isActive }) => (isActive ? 'ativo' : '')}>
-          <span className="icone" aria-hidden>🪙</span>
-          Metas
+        <NavLink to="/financas" className={emFinancas ? 'ativo' : ''}>
+          <span className="icone" aria-hidden>💰</span>
+          Finanças
         </NavLink>
         <NavLink to="/perfil" className={({ isActive }) => (isActive ? 'ativo' : '')}>
           <span className="icone" aria-hidden>💜</span>
