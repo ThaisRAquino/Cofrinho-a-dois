@@ -148,9 +148,16 @@ function parada(a: Acao) {
 interface Filme {
   cv: HTMLCanvasElement;
   telas: Set<{ ctx: CanvasRenderingContext2D; visivel: boolean }>;
-  parar?: () => void;
+  /** Já tem desenho para copiar? */
+  pronto: boolean;
+  pinta: (T: number) => void;
+  parar: () => void;
 }
 const filmes = new Map<string, Filme>();
+function copiar(ctx: CanvasRenderingContext2D, de: HTMLCanvasElement) {
+  ctx.clearRect(0, 0, de.width, de.height);
+  ctx.drawImage(de, 0, 0);
+}
 export function Rostinho({ char, look, tamanho, nome, cor }: { char: CharData; look: Look; tamanho: number; nome: string; cor: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const mexe = useAnimar();
@@ -167,44 +174,56 @@ export function Rostinho({ char, look, tamanho, nome, cor }: { char: CharData; l
     if (!f) {
       const novo = document.createElement('canvas');
       novo.width = novo.height = px;
-      f = { cv: novo, telas: new Set() };
+      const c2 = novo.getContext('2d')!;
+      const q = quadroRosto(char.rig, !!look.cabeca);
+      const telas: Filme['telas'] = new Set();
+      const novoFilme: Filme = {
+        cv: novo,
+        telas,
+        pronto: false,
+        pinta: (T) => {
+          if (![...telas].some((t) => t.visivel)) return;
+          c2.clearRect(0, 0, px, px);
+          novoFilme.pronto = m.desenhar(c2, char, mexe ? poseRosto(T, semente) : POSE, look, q, px, px);
+          if (novoFilme.pronto) for (const t of telas) if (t.visivel) copiar(t.ctx, novo);
+        },
+        parar: () => {},
+      };
+      const agora = () => novoFilme.pinta(performance.now() / 1000);
+      m.aoCarregar.add(agora);
+      let antes = 0;
+      const parar = mexe
+        ? animar((T) => {
+            if (T - antes < 0.045) return;
+            antes = T;
+            novoFilme.pinta(T);
+          })
+        : () => {};
+      novoFilme.parar = () => {
+        parar();
+        m.aoCarregar.delete(agora);
+      };
+      f = novoFilme;
       filmes.set(id, f);
     }
     const filme = f;
     const tela = { ctx, visivel: true };
     filme.telas.add(tela);
-    const c2 = filme.cv.getContext('2d')!;
-    const q = quadroRosto(char.rig, !!look.cabeca);
-    const pinta = (T: number) => {
-      if (![...filme.telas].some((t) => t.visivel)) return;
-      c2.clearRect(0, 0, px, px);
-      if (!m.desenhar(c2, char, mexe ? poseRosto(T, semente) : POSE, look, q, px, px)) return;
-      for (const t of filme.telas)
-        if (t.visivel) {
-          t.ctx.clearRect(0, 0, px, px);
-          t.ctx.drawImage(filme.cv, 0, 0);
-        }
-    };
-    const agora = () => pinta(performance.now() / 1000);
-    agora();
-    m.aoCarregar.add(agora);
-    if (mexe && !filme.parar) {
-      let antes = 0;
-      filme.parar = animar((T) => {
-        if (T - antes < 0.045) return;
-        antes = T;
-        pinta(T);
-      });
-    }
-    const io = new IntersectionObserver(([e]) => (tela.visivel = e.isIntersecting));
+    // Só o primeiro círculo desenha; os outros copiam o que já está pronto.
+    if (filme.pronto) copiar(ctx, filme.cv);
+    else filme.pinta(performance.now() / 1000);
+    const io = new IntersectionObserver((es) => {
+      const antes = tela.visivel;
+      tela.visivel = es[es.length - 1].isIntersecting;
+      if (tela.visivel && !antes && filme.pronto) copiar(ctx, filme.cv);
+    });
     io.observe(cv);
     return () => {
       io.disconnect();
-      m.aoCarregar.delete(agora);
       filme.telas.delete(tela);
       if (!filme.telas.size) {
-        filme.parar?.();
-        filmes.delete(id);
+        filme.parar();
+        if (filmes.get(id) === filme) filmes.delete(id);
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
