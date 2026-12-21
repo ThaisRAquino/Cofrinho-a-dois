@@ -1,3 +1,4 @@
+import { corNome } from './theme';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -239,7 +240,7 @@ export function Dono({ me, id, shared }: { me: MeResponse; id: string; shared: b
   if (shared) return <span className="selo casal">💜 Casal</span>;
   const p = pessoa(me, id);
   return (
-    <span className="selo" style={{ color: p?.color }}>
+    <span className="selo" style={{ color: corNome(p?.color) }}>
       🔒 {p?.id === me.user.id ? 'Só eu' : p?.displayName}
     </span>
   );

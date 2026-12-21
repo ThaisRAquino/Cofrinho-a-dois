@@ -1,3 +1,4 @@
+import { corNome } from '../theme';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -177,7 +178,7 @@ export function GoalDetail() {
             const p = pessoa(me, c.userId);
             return (
               <li key={c.id}>
-                <b style={{ color: p?.color }}>{c.actorKind === 'assistant' ? 'Assistente' : (p?.displayName ?? 'Alguém')}</b>: {c.text}
+                <b style={{ color: corNome(p?.color) }}>{c.actorKind === 'assistant' ? 'Assistente' : (p?.displayName ?? 'Alguém')}</b>: {c.text}
                 {c.userId === me.user.id && c.actorKind !== 'assistant' && (
                   <button type="button" className="botao-link" style={{ marginLeft: 8 }} onClick={() => confirm('Apagar comentário?') && run(() => del(`/api/goals/${g.id}/comments/${c.id}`), { keys: KEYS })}>
                     apagar
