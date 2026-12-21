@@ -1571,6 +1571,47 @@ details > summary.botao-link {
 .modulo:last-child:nth-child(odd) {
   grid-column: 1 / -1;
 }
+.do-dia {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--lilas-100);
+  border: 1.5px solid var(--lilas-400);
+}
+.do-dia .afazeres {
+  margin-top: 2px;
+}
+.recadinho {
+  margin: 0 0 14px;
+  padding: 14px 16px;
+  border-radius: var(--raio);
+  background: linear-gradient(135deg, var(--lilas-100), var(--lilas-200));
+  font-weight: 600;
+}
+.sub-abas {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  margin-bottom: 14px;
+  border-bottom: 1.5px solid var(--borda);
+}
+.sub-abas a {
+  flex: 1 0 auto;
+  min-height: 44px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  text-decoration: none;
+  color: var(--texto-suave);
+  border-bottom: 3px solid transparent;
+}
+.sub-abas a.ativo {
+  color: var(--link);
+  font-weight: 700;
+  border-bottom-color: var(--roxo-600);
+}
 @media (prefers-reduced-motion: reduce) {
   .tique {
     transition: none;

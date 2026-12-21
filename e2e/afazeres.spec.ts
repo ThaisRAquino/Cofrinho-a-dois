@@ -26,7 +26,7 @@ test('criar, ticar, ver quem fez, editar, pausar e apagar', async ({ browser }) 
   const b = await entrar(celB, { displayName: 'Bruno', email: 'bruno@example.com', password: 'senha-do-bruno-456', inviteToken: convite });
   await a.reload();
 
-  await a.getByRole('link', { name: /Afazeres da casa/ }).click();
+  await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Afazeres' }).click();
   await b.goto('/afazeres');
   await shot(a, 'a1-vazio');
   const nova = async (sugestao: string, quem: string) => {
@@ -85,9 +85,21 @@ test('criar, ticar, ver quem fez, editar, pausar e apagar', async ({ browser }) 
   await expect(a.getByText('Lavar a louça')).toBeVisible();
 
   await a.getByRole('link', { name: 'Início' }).click();
-  await expect(a.getByRole('heading', { name: 'Afazeres de hoje' })).toBeVisible();
+  await expect(a.getByRole('heading', { name: 'Tarefas de hoje' })).toBeVisible();
+  // Tarefa da semana que cai hoje aparece em destaque, e dá para ticar ali mesmo
+  const hoje = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' })).getDay();
+  await celB.request.post('/api/chores', { data: { title: 'Limpar a casa', kind: 'semanal', weekdays: [hoje] } });
+  await celA.request.post('/api/bills', { data: { name: 'Conta de luz', amountCents: 18000, dueDay: 31, shared: true } });
+  await celA.request.post('/api/bills', { data: { name: 'Internet', amountCents: 12000, dueDay: 28, shared: true } });
+  await expect(a.getByText(/é dia de/)).toBeVisible({ timeout: 10_000 });
+  await expect(a.getByText('Conta de luz')).toBeVisible({ timeout: 10_000 });
   await a.waitForTimeout(3800);
   await shot(a, 'a7-inicio');
+  await a.getByRole('button', { name: 'Marcar "Limpar a casa" como feita' }).click();
+  await expect(a.getByText(/é dia de/)).toHaveCount(0);
+  await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Finanças' }).click();
+  await expect(a.getByRole('heading', { name: /Balanço de/ })).toBeVisible();
+  await shot(a, 'a8-financas');
   await a.goto('/perfil/atualizacoes');
   await expect(a.getByText(/fez a tarefa Lavar a louça/).first()).toBeVisible();
 });

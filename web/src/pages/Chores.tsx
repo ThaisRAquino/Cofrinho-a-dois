@@ -66,7 +66,7 @@ const quandoFez = (f: Feito, date: string) => `${diaDe(f.at) === date ? '' : `em
 const nome = (me: MeResponse, id: string) => (id === me.user.id ? 'você' : (pessoa(me, id)?.displayName ?? 'alguém'));
 
 /** O dia vira sozinho se o app ficar aberto de um dia para o outro. */
-function useHoje() {
+export function useHoje() {
   const [hoje, setHoje] = useState(hojeSP());
   useEffect(() => {
     const ver = () => setHoje(hojeSP());
@@ -539,37 +539,55 @@ function Historico({ t }: { t: Tarefa }) {
   );
 }
 
-/* ---------- Resumo no Início ---------- */
+/* ---------- No Início ---------- */
 
-export function AfazeresHoje() {
+export const useSemanaAtual = (hoje: string) => useSemana(segundaDe(hoje));
+
+/** Feitos e total da semana, contando só até hoje. */
+export function resumoSemana(days: Dia[] | undefined, hoje: string) {
+  const itens = (days ?? []).filter((d) => d.date <= hoje).flatMap((d) => d.items);
+  return { feitos: itens.filter((i) => i.done).length, total: itens.length };
+}
+
+/** A tarefa do dia já aparece no Início, com o tique. A da semana que cai hoje vem primeiro, em destaque. */
+export function TarefasDeHoje() {
+  const me = useMe().data!;
   const hoje = useHoje();
-  const q = useSemana(segundaDe(hoje));
-  const itens = q.data?.days.find((d) => d.date === hoje)?.items ?? [];
-  if (!itens.length) return null;
+  const q = useSemanaAtual(hoje);
+  const lista = useTarefas();
+  if (!q.data || !lista.data) return null;
+  const itens = ordena(me, q.data.days.find((d) => d.date === hoje)?.items ?? []);
   const feitos = itens.filter((i) => i.done).length;
   const faltam = itens.filter((i) => !i.done);
+  const doDia = faltam.filter((i) => i.kind === 'semanal');
+  const diarias = faltam.filter((i) => i.kind === 'diaria');
+  const linha = (i: ItemDia) => <Linha key={i.choreId} i={i} date={hoje} hoje={hoje} tarefas={lista.data.items} />;
+  const dia = DIAS[diaSemana(hoje)];
   return (
-    <section className="cartao" aria-labelledby="t-afazeres">
+    <section className="cartao" aria-labelledby="t-tarefas">
       <div className="titulo-cartao">
-        <h2 id="t-afazeres">🧹 Afazeres de hoje</h2>
-        <Link to="/afazeres" className="botao-link">
-          ver afazeres
-        </Link>
-      </div>
-      <Barra pct={(feitos / itens.length) * 100} />
-      <p style={{ margin: '8px 0 0', fontSize: 15 }}>
-        {faltam.length === 0 ? (
-          'Tudo feito por hoje! 🎉'
-        ) : (
-          <>
-            <b>
-              {feitos} de {itens.length} feitos.
-            </b>{' '}
-            Falta: {faltam.slice(0, 3).map((i) => i.title).join(', ')}
-            {faltam.length > 3 && ` e mais ${faltam.length - 3}`}.
-          </>
+        <h2 id="t-tarefas">🧹 Tarefas de hoje</h2>
+        {itens.length > 0 && (
+          <b>
+            {feitos} de {itens.length}
+          </b>
         )}
-      </p>
+      </div>
+      {itens.length > 0 && <Barra pct={(feitos / itens.length) * 100} />}
+      {doDia.length > 0 && (
+        <div className="do-dia">
+          <b>📌 {dia} é dia de</b>
+          <ul className="afazeres">{doDia.map(linha)}</ul>
+        </div>
+      )}
+      {diarias.length > 0 && <ul className="afazeres">{diarias.map(linha)}</ul>}
+      {itens.length > 0 && faltam.length === 0 && <p style={{ margin: '10px 0 0' }}>Tudo feito por hoje! Agora é descansar. 🎉</p>}
+      {itens.length === 0 && (
+        <p style={{ margin: 0 }}>
+          {lista.data.items.length === 0 ? 'Que tal combinar quem faz o quê em casa? ' : 'Nada para hoje. Aproveitem o descanso. '}
+          <Link to="/afazeres">{lista.data.items.length === 0 ? 'Criar tarefas' : 'Ver a semana'}</Link>
+        </p>
+      )}
     </section>
   );
 }

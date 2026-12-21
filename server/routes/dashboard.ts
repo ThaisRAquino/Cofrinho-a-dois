@@ -5,12 +5,12 @@ import type { Db } from '../db/client';
 import { forecast } from '../lib/forecast';
 import { subsByInvoice } from '../lib/subInvoice';
 import { parcelIn } from '../lib/finance';
-import { and, inArray, isNull } from 'drizzle-orm';
-import { expenses as expensesTable } from '../db/schema';
+import { and, inArray, isNull, lt } from 'drizzle-orm';
+import { billMonths, expenses as expensesTable } from '../db/schema';
 import { chargesBetween, visibleSubscriptions } from './subscriptions';
 import { brl } from '../lib/money';
 import { MONTH_RE, addMonths, spMonth, spToday } from '../lib/time';
-import { ensureMonths, statusOf, visibleBills } from './bills';
+import { activeIn, ensureMonths, statusOf, visibleBills } from './bills';
 import { invoicesFor, paidInvoiceSet, purchaseView, visiblePurchases } from './cards';
 import { isLinked } from '../lib/links';
 import { monthRange, visibleExpenses } from './expenses';
@@ -120,6 +120,13 @@ export async function dashboardRoutes(app: FastifyInstance) {
     const allBills = await visibleBills(db, user);
     const bms = await ensureMonths(db, allBills, m);
     const billRows = bms.map((bm) => ({ bm, b: allBills.find((b) => b.id === bm.billId)!, status: statusOf(bm, today) }));
+    // Ficou para trás em meses anteriores (só depois que a conta já estava cadastrada).
+    const liveBills = allBills.filter((b) => !b.archivedAt);
+    const older = liveBills.length
+      ? (await db.select().from(billMonths).where(and(inArray(billMonths.billId, liveBills.map((b) => b.id)), lt(billMonths.month, m), isNull(billMonths.paidAt))))
+          .map((bm) => ({ bm, b: liveBills.find((b) => b.id === bm.billId)!, status: statusOf(bm, today) }))
+          .filter((r) => r.status === 'atrasada' && activeIn(r.b, r.bm.month) && r.bm.dueDate >= spToday(r.b.createdAt))
+      : [];
     const bills = {
       totalCents: billRows.reduce((s, r) => s + r.bm.amountCents, 0),
       paidCents: billRows.filter((r) => r.bm.paidAt).reduce((s, r) => s + (r.bm.paidAmountCents ?? r.bm.amountCents), 0),
@@ -127,6 +134,9 @@ export async function dashboardRoutes(app: FastifyInstance) {
       count: billRows.length,
       paidCount: billRows.filter((r) => r.bm.paidAt).length,
       overdue: billRows.filter((r) => r.status === 'atrasada').map((r) => ({ id: r.b.id, name: r.b.name, amountCents: r.bm.amountCents, dueDate: r.bm.dueDate })),
+      toPay: [...older, ...billRows.filter((r) => !r.bm.paidAt)]
+        .sort((a, b) => a.bm.dueDate.localeCompare(b.bm.dueDate))
+        .map((r) => ({ id: r.b.id, month: r.bm.month, name: r.b.name, amountCents: r.bm.amountCents, dueDate: r.bm.dueDate, status: r.status })),
       next: billRows
         .filter((r) => !r.bm.paidAt && r.status !== 'atrasada')
         .sort((a, b) => a.bm.dueDate.localeCompare(b.bm.dueDate))
