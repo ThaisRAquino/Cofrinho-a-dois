@@ -127,6 +127,13 @@
       "when": 1797888908090,
       "tag": "0017_lembretes",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797889962790,
+      "tag": "0018_chibizinhos",
+      "breakpoints": true
     }
   ]
 }

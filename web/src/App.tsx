@@ -18,6 +18,7 @@ import { Bills } from './pages/Bills';
 import { Finance } from './pages/Finance';
 import { Agenda } from './pages/Agenda';
 import { Reminders } from './pages/Reminders';
+import { Chibizinho } from './pages/Chibizinho';
 import { Updates } from './pages/Updates';
 import { GoalDetail, Goals } from './pages/Goals';
 import { Cards } from './pages/Cards';
@@ -62,6 +63,7 @@ export function App() {
         <Route index element={<Home />} />
         <Route path="/perfil" element={<Profile />} />
         <Route path="/perfil/atualizacoes" element={<Updates />} />
+        <Route path="/perfil/chibizinho" element={<Chibizinho />} />
         <Route path="/financas" element={<Finance />} />
         <Route path="/contas" element={<Bills />} />
         <Route path="/lembretes" element={<Reminders />} />

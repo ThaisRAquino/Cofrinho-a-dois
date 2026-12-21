@@ -7,6 +7,7 @@ import { actorOf } from '../auth/apiKeys';
 import { badRequest, conflict, forbidden, notFound } from '../errors';
 import { patchOf } from '../lib/items';
 import { logActivity } from '../lib/activity';
+import { desfazerMoedas, ganharMoedas, reagir } from '../lib/moedas';
 import { DATE_RE, addDays, dayDiff, spToday } from '../lib/time';
 
 const TODOS_OS_DIAS = '0,1,2,3,4,5,6';
@@ -236,8 +237,10 @@ export async function choreRoutes(app: FastifyInstance) {
       return { done: doneView(first), already: true };
     }
     await logActivity(db, user.coupleId, actorOf(req), 'chore.done', 'chore', c.id, { name: c.title, date });
+    const moedas = await ganharMoedas(db, user, c.kind === 'diaria' ? 'coinDaily' : 'coinWeekly', `tarefa:${c.id}:${date}`);
     changed(user);
-    return { done: doneView(d), already: false };
+    reagir(hub, user, 'tarefa');
+    return { done: doneView(d), already: false, moedas };
   });
 
   /** Ticou sem querer: só quem ticou desfaz. */
@@ -249,6 +252,7 @@ export async function choreRoutes(app: FastifyInstance) {
     if (!d) return { ok: true };
     if (d.doneBy !== user.id) throw forbidden('Só quem marcou como feito pode desfazer.');
     await db.delete(choreDone).where(eq(choreDone.id, d.id));
+    await desfazerMoedas(db, `tarefa:${c.id}:${date}`);
     await logActivity(db, user.coupleId, actorOf(req), 'chore.undone', 'chore', c.id, { name: d.title, date });
     changed(user);
     return { ok: true };

@@ -8,6 +8,7 @@ import { actorOf } from '../auth/apiKeys';
 import { badRequest, conflict, forbidden, notFound } from '../errors';
 import { patchOf } from '../lib/items';
 import { logActivity } from '../lib/activity';
+import { desfazerMoedas, ganharMoedas, moverMoedas, reagir } from '../lib/moedas';
 import { DATE_RE, addDays, addMonths, dayDiff, dueDateIn, spToday } from '../lib/time';
 import { peekMonths, statusOf, visibleBills } from './bills';
 import { weekdayOf } from './chores';
@@ -151,7 +152,7 @@ export async function markDone(db: Db, user: SessionUser, e: Event, day: string)
   const m = await eventDay(db, e, day);
   if (m?.doneBy) return { done: { by: m.doneBy, at: m.doneAt }, already: true };
   const [d] = await db.insert(eventDays).values({ eventId: e.id, date: day, doneBy: user.id, doneAt: new Date() }).onConflictDoNothing().returning();
-  if (d) return { done: { by: d.doneBy, at: d.doneAt }, already: false };
+  if (d) return { done: { by: d.doneBy, at: d.doneAt }, already: false, moedas: await ganharMoedas(db, user, 'coinEvent', `compromisso:${e.id}:${day}`) };
   const now = await eventDay(db, e, day);
   return { done: { by: now!.doneBy, at: now!.doneAt }, already: true };
 }
@@ -262,14 +263,19 @@ export async function agendaRoutes(app: FastifyInstance) {
         await moveShopping(tx, { id, day }, { id, day: v.date });
         if (!mark) return;
         const [there] = await tx.select().from(eventDays).where(and(eq(eventDays.eventId, id), eq(eventDays.date, v.date)));
-        if (!there) await tx.update(eventDays).set({ date: v.date }).where(and(eq(eventDays.eventId, id), eq(eventDays.date, day)));
+        if (there) return;
+        await tx.update(eventDays).set({ date: v.date }).where(and(eq(eventDays.eventId, id), eq(eventDays.date, day)));
+        await moverMoedas(tx, `compromisso:${id}:${day}`, `compromisso:${id}:${v.date}`);
       };
       if (only) {
         await claim({});
         await tx.insert(eventDays).values({ eventId: e.id, date: day, skipped: true }).onConflictDoUpdate({ target: [eventDays.eventId, eventDays.date], set: { skipped: true, doneBy: null, doneAt: null } });
         const n = await copy();
         await moveShopping(tx, { id: e.id, day }, { id: n.id, day: n.date });
-        if (mark?.doneBy) await tx.insert(eventDays).values({ eventId: n.id, date: n.date, doneBy: mark.doneBy, doneAt: mark.doneAt });
+        if (mark?.doneBy) {
+          await tx.insert(eventDays).values({ eventId: n.id, date: n.date, doneBy: mark.doneBy, doneAt: mark.doneAt });
+          await moverMoedas(tx, `compromisso:${e.id}:${day}`, `compromisso:${n.id}:${n.date}`);
+        }
         return n;
       }
       // O que já passou fica como era: a série antiga termina na véspera e uma nova começa neste dia.
@@ -279,7 +285,8 @@ export async function agendaRoutes(app: FastifyInstance) {
         await claim({ until: addDays(day, -1), ...(v.private && { private: true }) }); // esconder vale também para o que passou
         const n = await copy();
         // Dias já feitos ou mudados sozinhos continuam assim na série nova.
-        await tx.update(eventDays).set({ eventId: n.id }).where(and(eq(eventDays.eventId, e.id), gte(eventDays.date, day)));
+        const levados = await tx.update(eventDays).set({ eventId: n.id }).where(and(eq(eventDays.eventId, e.id), gte(eventDays.date, day))).returning();
+        for (const l of levados) if (l.doneBy) await moverMoedas(tx, `compromisso:${e.id}:${l.date}`, `compromisso:${n.id}:${l.date}`);
         await moveShopping(tx, { id: e.id, day, after: true }, { id: n.id });
         await moveMark(n.id);
         return n;
@@ -327,6 +334,7 @@ export async function agendaRoutes(app: FastifyInstance) {
     if (!r.already) {
       await log(req, user, 'event.done', e);
       changed(user);
+      if (!e.private) reagir(hub, user, 'compromisso');
     }
     return r;
   });
@@ -339,6 +347,7 @@ export async function agendaRoutes(app: FastifyInstance) {
     if (!m?.doneBy) return { ok: true };
     if (m.doneBy !== user.id) throw forbidden('Só quem marcou como feito pode desfazer.');
     await db.delete(eventDays).where(and(eq(eventDays.eventId, e.id), eq(eventDays.date, day)));
+    await desfazerMoedas(db, `compromisso:${e.id}:${day}`);
     await log(req, user, 'event.undone', e);
     changed(user);
     return { ok: true };

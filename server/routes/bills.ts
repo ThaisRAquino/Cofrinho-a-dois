@@ -11,6 +11,7 @@ import { isLinked, notifyFinishedParcels, syncInvoiceFromBill } from '../lib/lin
 import type { Db } from '../db/client';
 import { requireUser, type SessionUser } from '../auth/sessions';
 import { badRequest, conflict, notFound } from '../errors';
+import { reagir } from '../lib/moedas';
 import { logActivity } from '../lib/activity';
 import { assertOwner, assertVisible, canSee, CATEGORIAS, FORMAS_PAGAMENTO, onlyFor, patchOf } from '../lib/items';
 import { parcelIn } from '../lib/finance';
@@ -470,6 +471,7 @@ export async function billRoutes(app: FastifyInstance) {
       if (card) void notifyFinishedParcels(db, app.deps.pusher, card, bm.month, (e) => app.log.error(e));
       await logActivity(db, user.coupleId, actorOf(req), 'bill.paid', 'bill', b.id, { name: b.name, month: bm.month, amountCents: u.paidAmountCents }, onlyFor(b));
       changed(user);
+      if (!onlyFor(b)) reagir(hub, user, 'conta');
       // Conta do casal: a outra pessoa recebe aviso no celular.
       if (b.shared) {
         notifyPartner(db, app.deps.pusher, user, 'bill.paid', `${bm.id}:${u.version}`, {

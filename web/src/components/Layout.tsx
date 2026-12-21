@@ -3,6 +3,7 @@ import { useOnline, useRealtime } from '../hooks';
 import { useEffect, useState } from 'react';
 import { Footer } from './Footer';
 import { Welcome } from './Welcome';
+import { Reacoes } from '../chibi/Reacoes';
 import { get } from '../api';
 
 /** Abas de dentro de Finanças: caminho, nome e outras telas que pertencem à mesma aba. */
@@ -86,6 +87,7 @@ export function Layout() {
           Perfil
         </NavLink>
       </nav>
+      <Reacoes />
       {toast && (
         <div className="toast" role="status" aria-live="polite">
           {toast}

@@ -38,6 +38,7 @@ import { expenseRoutes, expenseVisible } from './routes/expenses';
 import { incomeRoutes } from './routes/incomes';
 import { subscriptionRoutes } from './routes/subscriptions';
 import { dashboardRoutes } from './routes/dashboard';
+import { chibiRoutes } from './routes/chibi';
 import { checkRoutes } from './routes/check';
 import { assistantRoutes } from './routes/assistant';
 import { notifySettingsRoutes } from './notify/settings';
@@ -273,6 +274,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(incomeRoutes);
   await app.register(subscriptionRoutes);
   await app.register(dashboardRoutes);
+  await app.register(chibiRoutes);
   await app.register(checkRoutes);
   await app.register(assistantRoutes);
 

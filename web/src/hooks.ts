@@ -34,11 +34,12 @@ export function useOnline() {
 
 /** O que atualizar na tela quando o outro celular muda algo. */
 const REALTIME_KEYS: Record<string, string[]> = {
+  chibi: ['chibi'],
   bills: ['bills', 'dashboard'],
   reminders: ['reminders'],
-  chores: ['chores'],
-  agenda: ['agenda', 'shopping'],
-  shopping: ['shopping'],
+  chores: ['chores', 'chibi'],
+  agenda: ['agenda', 'shopping', 'chibi'],
+  shopping: ['shopping', 'chibi'],
   goals: ['goals', 'goal', 'dashboard'],
   cards: ['cards', 'purchases', 'dashboard', 'bills'],
   expenses: ['shopping', 'expenses', 'cards', 'purchases', 'dashboard', 'bills'],

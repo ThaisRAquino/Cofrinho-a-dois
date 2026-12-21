@@ -8,6 +8,7 @@ import { chargesBetween, visibleSubscriptions } from './subscriptions';
 import { requireUser, type SessionUser } from '../auth/sessions';
 import { actorOf } from '../auth/apiKeys';
 import { badRequest, conflict, notFound } from '../errors';
+import { reagir } from '../lib/moedas';
 import { logActivity } from '../lib/activity';
 import { assertOwner, assertVisible, canSee, CATEGORIAS, FORMAS_PAGAMENTO, onlyFor } from '../lib/items';
 import { purchaseMonthFor } from '../lib/finance';
@@ -195,6 +196,7 @@ export async function expenseRoutes(app: FastifyInstance) {
     });
     await logActivity(db, user.coupleId, actorOf(req), 'expense.created', 'expense', e.id, { name: e.description, amountCents: e.amountCents }, onlyFor(e));
     changed(user);
+    if (e.shared) reagir(hub, user, 'anotar');
     if (b.tripId) hub.publish(user.coupleId, { type: 'shopping.changed', by: user.id });
     return reply.code(201).send({ id: e.id, purchaseId });
   });

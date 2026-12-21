@@ -47,6 +47,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
     if (res.status === 423) setLocked(true);
     throw new ApiError(res.status, e?.code ?? 'error', e?.message ?? 'Algo deu errado. Tente de novo.', e?.details);
   }
+  if (mutating) window.dispatchEvent(new CustomEvent('cofrinho:feito', { detail: { method, path, data } }));
   return data as T;
 }
 

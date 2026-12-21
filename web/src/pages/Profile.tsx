@@ -9,6 +9,7 @@ import { useMe } from '../hooks';
 import { aplicarTema, type Tema } from '../theme';
 import { biometricAvailable, forgetBiometricOnThisDevice, registerBiometric } from '../biometric';
 import { currentSubscription, disablePush, enablePush, isInstalled, isIos, pushSupported } from '../push';
+import { useBoneco } from '../chibi/Chibi';
 import { Avatar } from '../components/Avatar';
 import { InstallApp } from '../components/InstallApp';
 import { InviteCard } from '../components/InviteCard';
@@ -516,6 +517,7 @@ export function Profile() {
   const me = useMe().data!;
   const qc = useQueryClient();
   const nav = useNavigate();
+  const temChibi = !!useBoneco(me.user.id);
   const [editingPhoto, setEditingPhoto] = useState(false);
   const [name, setName] = useState(me.user.displayName);
   const [color, setColor] = useState(me.user.color);
@@ -567,7 +569,10 @@ export function Profile() {
 
       <section className="cartao" style={{ textAlign: 'center' }}>
         <Avatar person={{ ...me.user, displayName: name, color }} size={112} />
-        <div className="linha-botoes" style={{ marginTop: 12 }}>
+        <Link className="botao" to="/perfil/chibizinho" style={{ marginTop: 12 }}>
+          🧸 {temChibi ? 'Vestir e ver a lojinha' : 'Meu chibizinho'}
+        </Link>
+        <div className="linha-botoes" style={{ marginTop: 12 }} hidden={temChibi}>
           <button className="botao secundario" onClick={() => setEditingPhoto(true)}>
             {me.user.avatarUrl ? 'Trocar foto' : 'Colocar foto'}
           </button>
@@ -585,7 +590,7 @@ export function Profile() {
           )}
         </div>
         <p className="quando" style={{ marginBottom: 0 }}>
-          Sua foto só aparece para vocês dois.
+          {temChibi ? 'Seu chibizinho só aparece para vocês dois.' : 'Sua foto só aparece para vocês dois.'}
         </p>
       </section>
 

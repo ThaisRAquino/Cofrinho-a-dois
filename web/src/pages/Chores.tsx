@@ -186,7 +186,7 @@ export function Linha({ i, date, hoje, tarefas, mostrarDia }: { i: ItemDia; date
       return;
     }
     const r = await run(() => post<{ already: boolean; done: Feito }>(url), { keys: KEYS });
-    if (r) toast(r.already ? `Já estava feita por ${nome(me, r.done.by)}.` : 'Feito! 🎉');
+    if (r?.already) toast(`Já estava feita por ${nome(me, r.done.by)}.`); // o "Feito!" é o chibizinho quem diz
   }
 
   const quem = i.assigneeId ? (i.assigneeId === me.user.id ? 'Você' : pessoa(me, i.assigneeId)?.displayName) : 'Vocês dois';

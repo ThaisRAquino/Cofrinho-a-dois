@@ -433,12 +433,12 @@ function LinhaCompromisso({ c, onAbrir }: { c: Compromisso; onAbrir?: (c: Compro
     if (c.category === 'compras') {
       // Concluir uma compra também guarda o que foi comprado e oferece lançar o valor.
       const r = await run(() => post<{ already: boolean; done: Feito; trip: Compra }>('/api/shopping/finish', { eventId: c.id, day: c.date }), { keys: [...KEYS, ['shopping']] });
-      if (r) toast(r.already ? `Já estava concluído por ${nome(me, r.done.by)}.` : 'Compra feita! 🎉');
+      if (r?.already) toast(`Já estava concluído por ${nome(me, r.done.by)}.`);
       if (r && !r.trip.launched && !r.trip.dismissed) setCompra(r.trip);
       return;
     }
     const r = await run(() => post<{ already: boolean; done: Feito }>(`/api/agenda/${c.id}/done`, { day: c.date }), { keys: KEYS });
-    if (r) toast(r.already ? `Já estava concluído por ${nome(me, r.done.by)}.` : 'Concluído! 🎉');
+    if (r?.already) toast(`Já estava concluído por ${nome(me, r.done.by)}.`);
   }
 
   const conteudo = (
@@ -715,7 +715,7 @@ function FormCompromisso({ c, data, topo, onClose, onCriado }: { c: Compromisso 
 /* ---------- No Início ---------- */
 
 /** De hoje até 30 dias à frente; o Início usa para o quadro de hoje e para o próximo compromisso. */
-const useProximos = (hoje: string) => useAgenda(hoje, somaDias(hoje, 30));
+export const useProximos = (hoje: string) => useAgenda(hoje, somaDias(hoje, 30));
 
 export function CompromissosDeHoje() {
   const hoje = useHoje();

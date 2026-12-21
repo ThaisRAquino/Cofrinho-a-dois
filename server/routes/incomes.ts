@@ -8,6 +8,7 @@ import { requireUser, type SessionUser } from '../auth/sessions';
 import { actorOf } from '../auth/apiKeys';
 import { badRequest, conflict, notFound } from '../errors';
 import { resolveOwner } from '../lib/assistantInput';
+import { reagir } from '../lib/moedas';
 import { logActivity } from '../lib/activity';
 import { assertOwner, assertVisible, onlyFor } from '../lib/items';
 import { addMonths, DATE_RE, dueDateIn, MONTH_RE, monthDiff, spMonth, spToday } from '../lib/time';
@@ -129,6 +130,7 @@ export async function incomeRoutes(app: FastifyInstance) {
       .returning();
     await logActivity(db, user.coupleId, actorOf(req), 'income.created', 'income', i.id, { name: i.description, amountCents: i.amountCents }, onlyFor(i));
     changed(user);
+    if (i.shared) reagir(hub, user, 'anotar');
     return reply.code(201).send({ id: i.id });
   });
 

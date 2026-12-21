@@ -6,6 +6,7 @@ import type { Db } from '../db/client';
 import { requireUser, type SessionUser } from '../auth/sessions';
 import { actorOf } from '../auth/apiKeys';
 import { badRequest, conflict, forbidden, notFound } from '../errors';
+import { reagir } from '../lib/moedas';
 import { logActivity } from '../lib/activity';
 import { assertOwner, assertVisible, onlyFor, patchOf } from '../lib/items';
 import { squareValues } from '../lib/finance';
@@ -166,6 +167,7 @@ export async function goalRoutes(app: FastifyInstance) {
       changed(user, g.id);
       // Meta do casal: a outra pessoa recebe aviso no celular.
       if (g.shared) {
+        reagir(hub, user, 'meta');
         const [sum] = await goalSummaries(db, [g]);
         notifyPartner(db, app.deps.pusher, user, 'goal.marked', `${g.id}:${index}:${Date.now()}`, {
           title: `${g.emoji} ${g.name}: +${brl(value)}`,

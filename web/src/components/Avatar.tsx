@@ -1,7 +1,11 @@
 import type { Person } from '../api';
+import { Rostinho, useBoneco } from '../chibi/Chibi';
 
-export function Avatar({ person, size = 44 }: { person: Pick<Person, 'displayName' | 'color' | 'avatarUrl'>; size?: number }) {
+/** Quem é: o chibizinho da pessoa ou, enquanto ela não tem um, a foto ou a inicial. */
+export function Avatar({ person, size = 44 }: { person: Pick<Person, 'displayName' | 'color' | 'avatarUrl'> & { id?: string }; size?: number }) {
+  const boneco = useBoneco(person.id);
   const initial = person.displayName.trim().charAt(0).toUpperCase() || '?';
+  if (boneco) return <Rostinho {...boneco} tamanho={size} nome={person.displayName} cor={person.color} />;
   if (person.avatarUrl) {
     return (
       <img

@@ -7,6 +7,7 @@ import { requireUser, type SessionUser } from '../auth/sessions';
 import { actorOf } from '../auth/apiKeys';
 import { badRequest, conflict, notFound } from '../errors';
 import { canSee } from '../lib/items';
+import { ganharMoedas, reagir } from '../lib/moedas';
 import { logActivity } from '../lib/activity';
 import { DATE_RE, spToday } from '../lib/time';
 import { eventDay, loadEvent, markDone } from './agenda';
@@ -192,9 +193,11 @@ export async function shoppingRoutes(app: FastifyInstance) {
       return { trip, fresh: !!created, items: await tx.select().from(shoppingItems).where(eq(shoppingItems.tripId, trip.id)) };
     });
     if (fresh) await logActivity(db, user.coupleId, actorOf(req), 'shopping.finished', 'shopping', trip.id, { name: e?.title ?? 'Compras da casa' }, e?.private ? e.ownerId : null);
+    const moedas = e ? (done?.moedas ?? 0) : await ganharMoedas(db, user, 'coinEvent', `compra:${trip.id}`);
     changed(user);
+    if (!e?.private) reagir(hub, user, 'compra');
     if (e) hub.publish(user.coupleId, { type: 'agenda.changed', by: user.id });
-    return { trip: { ...(await tripView(user, trip, items)), eventTitle: e?.title ?? null, private: !!e?.private }, done: done?.done ?? null, already: done?.already ?? false };
+    return { trip: { ...(await tripView(user, trip, items)), eventTitle: e?.title ?? null, private: !!e?.private }, done: done?.done ?? null, already: done?.already ?? false, moedas };
   });
 
   async function loadTrip(user: SessionUser, id: string) {
