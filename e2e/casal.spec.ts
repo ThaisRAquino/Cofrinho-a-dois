@@ -253,7 +253,7 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await expect(a.getByText('🔗 Conta em Contas: Roxinho')).toBeVisible();
   await shot(a, '17-cartoes');
 
-  // Assinatura em Gastos: entra no balanço por forma de pagamento
+  // Assinatura em Gastos: aparece só como aviso, não soma no total
   await a.goto('/assinaturas');
   await a.getByRole('button', { name: '+ Assinatura' }).click();
   await a.getByLabel('Nome').fill('Streaming');
@@ -264,7 +264,9 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await expect(a.locator('.item', { hasText: 'Streaming' })).toBeVisible();
   await shot(a, '18-assinaturas');
   await a.getByRole('link', { name: '🛒 Gastos' }).click();
-  await expect(a.getByText('Inclui R$ 55,90 de assinaturas.')).toBeVisible();
+  await expect(a.getByText(/Assinaturas \(só aviso\)/)).toBeVisible();
+  await a.getByText(/Assinaturas \(só aviso\)/).scrollIntoViewIfNeeded();
+  await shot(a, '19a-gastos-assinatura-aviso');
   await a.getByRole('radio', { name: 'Ana' }).click();
   await expect(a.getByRole('heading', { name: /Balanço de/ })).toBeVisible();
   await a.getByRole('radio', { name: /Escolher datas/ }).click();

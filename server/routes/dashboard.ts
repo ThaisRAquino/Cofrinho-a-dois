@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { requireUser, type SessionUser } from '../auth/sessions';
 import type { Db } from '../db/client';
 import { forecast } from '../lib/forecast';
-import { subsByInvoice } from '../lib/subInvoice';
 import { parcelIn } from '../lib/finance';
 import { and, inArray, isNull, lt } from 'drizzle-orm';
 import { billMonths, expenses as expensesTable } from '../db/schema';
@@ -80,7 +79,7 @@ export async function monthBalance(db: Db, user: SessionUser, m: string, today =
   const [from, to] = monthRange(m);
   const exps = (await visibleExpenses(db, user, from, to)).filter((e) => e.paymentMethod !== 'credito');
   const avulsos = { totalCents: exps.reduce((s, e) => s + e.amountCents, 0), count: exps.length };
-  // Assinaturas: no crédito já estão na conta do cartão; fora do cartão somam aqui.
+  // Assinaturas são só aviso: a cobrança já passa no cartão (e entra pela fatura), então não somam em nada.
   const { subs, overrides } = await visibleSubscriptions(db, user);
   const subCh = chargesBetween(subs, overrides, from, to);
   const subsOutside = subCh.filter((c) => c.sub.paymentMethod !== 'credito');
@@ -100,10 +99,9 @@ export async function monthBalance(db: Db, user: SessionUser, m: string, today =
   for (const r of rows) add(r.b, r.bm.paidAt ? paidOf(r) : r.bm.amountCents);
   for (const i of looseInv) add(i, i.totalCents);
   for (const e of exps) add(e, e.amountCents);
-  for (const c of subsOutside) add(c.sub, c.amountCents);
 
-  const totalCents = fixas.totalCents + cartoes.totalCents + carnes.totalCents + avulsos.totalCents + assinaturas.outsideCents;
-  const paidCents = fixas.paidCents + cartoes.paidCents + carnes.paidCents + avulsos.totalCents + subsOutside.filter((c) => c.date <= today).reduce((s, c) => s + c.amountCents, 0);
+  const totalCents = fixas.totalCents + cartoes.totalCents + carnes.totalCents + avulsos.totalCents;
+  const paidCents = fixas.paidCents + cartoes.paidCents + carnes.paidCents + avulsos.totalCents;
   return { month: m, fixas, cartoes, carnes, avulsos, assinaturas, totalCents, paidCents, pendingCents: totalCents - paidCents, byScope: scope };
 }
 
@@ -219,14 +217,12 @@ export async function dashboardRoutes(app: FastifyInstance) {
     const diffCents = balance.totalCents - prev.totalCents;
     const vsPrevious = { month: prev.month, totalCents: prev.totalCents, diffCents, diffPct: prev.totalCents ? Math.round((diffCents / prev.totalCents) * 1000) / 10 : null };
     // Previsão das faturas nos próximos 12 meses (parcelas × à vista no crédito)
-    const { subs: allSubs, overrides: subOv } = await visibleSubscriptions(db, user);
-    const subForecast = subsByInvoice(allSubs, subOv, cards, m, addMonths(m, 11)).map((c) => ({ cardId: c.cardId, month: c.invoiceMonth, amountCents: c.amountCents }));
+    // Assinaturas não entram: a cobrança já vem na fatura pelos lançamentos do cartão.
     const forecastMonths = forecast(
       cards.filter((c) => !c.archivedAt),
       purchases,
       m,
       12,
-      subForecast,
     );
     // Cartão de crédito: fatura deste mês (valor lançado em Contas, paga ou não) e
     // o que já foi lançado para a fatura do mês que vem (parcelas + compras + assinaturas).
@@ -237,7 +233,6 @@ export async function dashboardRoutes(app: FastifyInstance) {
         ? (await db.select({ pid: expensesTable.purchaseId }).from(expensesTable).where(and(inArray(expensesTable.purchaseId, purchases.map((p) => p.id)), isNull(expensesTable.deletedAt)))).map((x) => x.pid)
         : [],
     );
-    const nextSubs = subsByInvoice(allSubs, subOv, cards, nextM, nextM);
     const itemsOf = (cardId: string) => {
       const list: { kind: 'parcela' | 'compra' | 'assinatura'; id: string; description: string; number: number | null; of: number | null; amountCents: number; source: 'Parcelas' | 'Gastos' | 'Assinaturas'; duplicate: boolean }[] = [];
       for (const p of purchases.filter((x) => x.cardId === cardId)) {
@@ -245,7 +240,6 @@ export async function dashboardRoutes(app: FastifyInstance) {
         if (!x) continue;
         list.push({ kind: p.installments > 1 ? 'parcela' : 'compra', id: p.id, description: p.description, number: p.installments > 1 ? x.number : null, of: p.installments > 1 ? p.installments : null, amountCents: x.amountCents, source: fromGastos.has(p.id) ? 'Gastos' : 'Parcelas', duplicate: false });
       }
-      for (const c of nextSubs.filter((x) => x.sub.cardId === cardId)) list.push({ kind: 'assinatura', id: c.sub.id, description: c.sub.name, number: null, of: null, amountCents: c.amountCents, source: 'Assinaturas', duplicate: false });
       // Possível duplicado: mesmo nome, ou parcelado com mesmo valor e mesmo nº de parcelas.
       const norm = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
       for (const a of list)

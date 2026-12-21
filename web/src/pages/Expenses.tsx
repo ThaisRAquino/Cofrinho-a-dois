@@ -106,9 +106,10 @@ export function Expenses() {
   const soma = (l: { amountCents: number }[]) => l.reduce((t, x) => t + x.amountCents, 0);
   const pixDeb = (m: string) => m === 'pix' || m === 'debito' || m === 'debito_automatico';
   const outros = (m: string) => m === 'dinheiro' || m === 'boleto' || m === 'transferencia';
-  const totalPix = soma(itens.filter((i) => pixDeb(i.paymentMethod))) + soma(subs.filter((x) => pixDeb(x.paymentMethod)));
-  const totalCred = soma(itens.filter((i) => i.paymentMethod === 'credito')) + soma(subs.filter((x) => x.paymentMethod === 'credito'));
-  const totalOutros = soma(itens.filter((i) => outros(i.paymentMethod))) + soma(subs.filter((x) => outros(x.paymentMethod)));
+  // Assinaturas são só aviso: a cobrança já passa no cartão, então não somam aqui.
+  const totalPix = soma(itens.filter((i) => pixDeb(i.paymentMethod)));
+  const totalCred = soma(itens.filter((i) => i.paymentMethod === 'credito'));
+  const totalOutros = soma(itens.filter((i) => outros(i.paymentMethod)));
   const total = totalPix + totalCred + totalOutros;
 
   // Crédito por cartão
@@ -118,10 +119,9 @@ export function Expenses() {
     porCartao.set(k, [...(porCartao.get(k) ?? []), e]);
   }
   // Com uma lista só, o total dela é o total do topo: não repete.
-  const umGrupo = porCartao.size + (itens.some((i) => pixDeb(i.paymentMethod)) ? 1 : 0) + (itens.some((i) => outros(i.paymentMethod)) ? 1 : 0) + (subs.length ? 1 : 0) === 1;
+  const umGrupo = porCartao.size + (itens.some((i) => pixDeb(i.paymentMethod)) ? 1 : 0) + (itens.some((i) => outros(i.paymentMethod)) ? 1 : 0) === 1;
   const cats: Record<string, number> = {};
   for (const e of itens) cats[e.category] = (cats[e.category] ?? 0) + e.amountCents;
-  for (const x of subs) cats[x.category] = (cats[x.category] ?? 0) + x.amountCents;
   const catList = Object.entries(cats).sort((x, y) => y[1] - x[1]);
 
   const lista = (l: Expense[]) => (
@@ -212,7 +212,10 @@ export function Expenses() {
             </Grupo>
           )}
           {subs.length > 0 && (
-            <Grupo titulo="🔁 Assinaturas" qtd={subs.length} total={soma(subs)}>
+            <Grupo titulo="🔁 Assinaturas (só aviso)" qtd={subs.length}>
+              <p className="dica-suave" style={{ marginTop: 0 }}>
+                Não somam no total: a cobrança já passa no cartão e entra pela fatura.
+              </p>
               <ul className="lista">
                 {subs.map((x) => (
                   <li key={`${x.subscriptionId}-${x.date}`}>
@@ -230,7 +233,7 @@ export function Expenses() {
               </ul>
             </Grupo>
           )}
-          {(totalCred > 0 || subs.length > 0) && (
+          {totalCred > 0 && (
             <Grupo titulo="ℹ️ Por forma de pagamento" id="gastos-formas">
               {(
                 [
@@ -245,7 +248,6 @@ export function Expenses() {
                 </div>
               ))}
               <p className="dica-suave">
-                {subs.length > 0 && `Inclui ${brl(soma(subs))} de assinaturas. `}
                 {totalCred > 0 && 'O crédito entra no mês pela conta do cartão, em Contas, nunca em dobro.'}
               </p>
             </Grupo>

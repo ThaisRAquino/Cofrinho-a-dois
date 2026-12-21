@@ -355,7 +355,7 @@ describe('balanço do mês e previsão de parcelas', () => {
     expect(c.checks.find((x: any) => !x.ok).title).toBe('Nada lançado em dobro na fatura atual');
   });
 
-  it('assinatura no crédito entra na fatura em que a cobrança cai, não conta em dobro com a compra do mês', async () => {
+  it('assinatura é só aviso: a cobrança lançada no cartão conta uma vez; a assinatura não soma na fatura nem na previsão', async () => {
     const { a } = await createCouple(ctx);
     const N = addMonths(M, 1);
     const card = (await a.post('/api/cards', { name: 'Roxo', closingDay: 6, dueDay: 13 })).json().id;
@@ -366,7 +366,8 @@ describe('balanço do mês e previsão de parcelas', () => {
     const d = (await a.get(`/api/dashboard?month=${M}`)).json();
     expect(d.credit.nextMonthCents).toBe(11440);
     expect(d.credit.cards[0].nextMonth.items).toHaveLength(1);
-    expect(d.forecast[2].assinaturasCents).toBe(11440);
+    expect(d.forecast[2].totalCents).toBe(0);
+    expect(d.forecast[2].assinaturasCents).toBe(0);
     const c = (await a.get(`/api/check?month=${M}`)).json();
     expect(c.checks.filter((x: any) => !x.ok)).toEqual([]);
   });
@@ -446,24 +447,25 @@ describe('balanço do mês e previsão de parcelas', () => {
 });
 
 describe('assinaturas', () => {
-  it('repete todo mês, entra nos gastos e na previsão do cartão sem contar duas vezes; ajusta um mês; pausa e cancela sem apagar', async () => {
+  it('repete todo mês e aparece como aviso em Gastos sem somar em nenhum total; ajusta um mês; pausa e cancela sem apagar', async () => {
     const { a, b } = await createCouple(ctx);
     await a.post('/api/bills', { name: 'Nubank', amountCents: 100000, dueDay: 10, startMonth: M });
     const card = (await a.post('/api/cards', { name: 'Nubank', closingDay: 3, dueDay: 10 })).json().id;
     const r = await a.post('/api/subscriptions', { name: 'Netflix', amountCents: 5590, chargeDay: 1, cardId: card, shared: true });
     expect(r.statusCode).toBe(201);
     const sp = (await a.post('/api/subscriptions', { name: 'Spotify', amountCents: 2190, chargeDay: 1, paymentMethod: 'pix' })).json();
-    // gastos do mês: assinaturas aparecem e o crédito fica separado
+    // gastos do mês: assinaturas aparecem como aviso, mas não somam (a cobrança já passa no cartão)
     const g = (await a.get(`/api/expenses?month=${M}`)).json();
     expect(g.subscriptions).toHaveLength(2);
-    expect(g.totals).toMatchObject({ subscriptionsCents: 7780, creditCents: 5590, pixDebitoCents: 2190 });
+    expect(g.totals).toMatchObject({ subscriptionsCents: 7780, creditCents: 0, pixDebitoCents: 0, totalCents: 0 });
     // o outro vê só a do casal
     expect((await b.get(`/api/expenses?month=${M}`)).json().subscriptions).toHaveLength(1);
-    // balanço: a do cartão já está na conta do cartão; a do Pix soma
+    // balanço: assinatura nunca soma — só a conta do cartão
     const d = (await a.get(`/api/dashboard?month=${M}`)).json();
     expect(d.balance.assinaturas).toMatchObject({ totalCents: 7780, creditCents: 5590, outsideCents: 2190 });
-    expect(d.balance.totalCents).toBe(102190);
-    expect(d.forecast[1].assinaturasCents).toBe(5590);
+    expect(d.balance.totalCents).toBe(100000);
+    expect(d.forecast[1].assinaturasCents).toBe(0);
+    expect(d.credit.nextMonthCents).toBe(0);
     // ajustar só um mês
     await a.put(`/api/subscriptions/${r.json().id}/months/${addMonths(M, 1)}`, { amountCents: 5990 });
     const l = (await a.get(`/api/subscriptions?month=${addMonths(M, 1)}`)).json();

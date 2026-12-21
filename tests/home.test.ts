@@ -12,7 +12,7 @@ afterAll(async () => {
 });
 beforeEach(() => reset(ctx));
 
-it('saídas do resumo: as partes somam o total, com assinatura no Pix e conta paga por outro valor', async () => {
+it('saídas do resumo: as partes somam o total; assinatura é só aviso (não soma); conta paga por outro valor', async () => {
   const { a } = await createCouple(ctx);
   const M = spMonth();
   await a.post('/api/incomes', { description: 'Salário', amountCents: 100000, date: `${M}-01` });
@@ -21,8 +21,8 @@ it('saídas do resumo: as partes somam o total, com assinatura no Pix e conta pa
   expect((await a.post('/api/subscriptions', { name: 'Streaming', amountCents: 3000, chargeDay: 5, paymentMethod: 'pix' })).statusCode).toBe(201);
   const d = (await a.get('/api/dashboard')).json();
   const paga = d.balance.fixas.totalCents;
-  expect(d.outCents).toBe(paga + d.balance.assinaturas.outsideCents);
-  expect(d.balance.assinaturas.outsideCents).toBe(3000);
+  expect(d.outCents).toBe(paga);
+  expect(d.balance.assinaturas.outsideCents).toBe(3000); // aparece como aviso, mas não entra nas saídas
   expect(d.balanceCents).toBe(100000 - d.outCents);
   expect((await a.get('/api/check')).json().ok).toBe(true);
 });

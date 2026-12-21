@@ -103,7 +103,7 @@ export function Subscriptions() {
             <h2>Assinaturas de {nomeMes(mes, false)}</h2>
             <div className="balanco-total">
               <span>
-                Total do mês ({q.data.totals.active} ativa{q.data.totals.active === 1 ? '' : 's'})
+                Cobranças do mês ({q.data.totals.active} ativa{q.data.totals.active === 1 ? '' : 's'}) · só aviso
               </span>
               <b>{brl(q.data.totals.totalCents)}</b>
             </div>
@@ -119,12 +119,12 @@ export function Subscriptions() {
               {Object.entries(q.data.totals.byCard).map(([id, c]) => (
                 <div key={id} className="balanco-linha">
                   <b>💳 {c.cardName}</b>
-                  <span>{brl(c.totalCents)} na fatura</span>
+                  <span>{brl(c.totalCents)} cobrado no cartão</span>
                 </div>
               ))}
             </div>
             <p className="dica-suave" style={{ marginBottom: 0 }}>
-              No cartão, a assinatura faz parte da fatura. Ela não entra de novo em Contas nem em gastos avulsos.
+              Assinatura é só aviso: a cobrança já passa no cartão de crédito e entra pela fatura. Por isso ela não soma no total do cartão, nas saídas, no saldo nem no que falta pagar.
             </p>
           </section>
           {q.data.items.length === 0 && <Vazio icone="🔁">Cadastre Netflix, Spotify e outras cobranças mensais. Elas passam sozinhas para o mês seguinte.</Vazio>}
