@@ -117,6 +117,8 @@ export function Expenses() {
     const k = e.card?.name ?? 'Cartão';
     porCartao.set(k, [...(porCartao.get(k) ?? []), e]);
   }
+  // Com uma lista só, o total dela é o total do topo: não repete.
+  const umGrupo = porCartao.size + (itens.some((i) => pixDeb(i.paymentMethod)) ? 1 : 0) + (itens.some((i) => outros(i.paymentMethod)) ? 1 : 0) + (subs.length ? 1 : 0) === 1;
   const cats: Record<string, number> = {};
   for (const e of itens) cats[e.category] = (cats[e.category] ?? 0) + e.amountCents;
   for (const x of subs) cats[x.category] = (cats[x.category] ?? 0) + x.amountCents;
@@ -153,7 +155,7 @@ export function Expenses() {
 
   return (
     <>
-      <Cabecalho titulo="Gastos" sub="Balanço por forma de pagamento e por pessoa" />
+      <Cabecalho titulo="Gastos" sub="O que vocês gastaram no dia a dia" />
       <AbasDinheiro />
       {me.partner && (
         <div className="campo" style={{ marginBottom: 8 }}>
@@ -192,44 +194,20 @@ export function Expenses() {
               <span>Total gasto{pessoa !== 'todos' ? ` por ${pessoas.find(([id]) => id === pessoa)?.[1]}` : ''}</span>
               <b>{brl(total)}</b>
             </div>
-            <div className="resumo" style={{ marginBottom: 0 }}>
-              <div>
-                <small>Pix e débito</small>
-                <b>{brl(totalPix)}</b>
-              </div>
-              <div>
-                <small>Crédito</small>
-                <b>{brl(totalCred)}</b>
-              </div>
-              <div>
-                <small>Dinheiro, boleto, transf.</small>
-                <b>{brl(totalOutros)}</b>
-              </div>
-            </div>
-            {subs.length > 0 && (
-              <p className="dica-suave" style={{ marginBottom: 0 }}>
-                Inclui {brl(soma(subs))} de assinaturas.
-              </p>
-            )}
-            {totalCred > 0 && (
-              <p className="dica-suave" style={{ marginBottom: 0 }}>
-                O crédito entra no balanço do mês pela conta do cartão em Contas, nunca em dobro.
-              </p>
-            )}
           </section>
           {itens.length === 0 && subs.length === 0 && <Vazio icone="🛒">Nenhum gasto nesse período. Toque em "+ Gasto" para lançar.</Vazio>}
           {itens.some((i) => pixDeb(i.paymentMethod)) && (
-            <Grupo titulo="⚡ Pix e débito" qtd={itens.filter((i) => pixDeb(i.paymentMethod)).length} total={soma(itens.filter((i) => pixDeb(i.paymentMethod)))}>
+            <Grupo titulo="⚡ Pix e débito" qtd={itens.filter((i) => pixDeb(i.paymentMethod)).length} total={umGrupo ? undefined : soma(itens.filter((i) => pixDeb(i.paymentMethod)))} aberto={umGrupo}>
               {lista(itens.filter((i) => pixDeb(i.paymentMethod)))}
             </Grupo>
           )}
           {[...porCartao.entries()].map(([nome, l]) => (
-            <Grupo key={nome} titulo={`💳 Crédito · ${nome}`} qtd={l.length} total={soma(l)}>
+            <Grupo key={nome} titulo={`💳 Crédito · ${nome}`} qtd={l.length} total={umGrupo ? undefined : soma(l)} aberto={umGrupo}>
               {lista(l)}
             </Grupo>
           ))}
           {itens.some((i) => outros(i.paymentMethod)) && (
-            <Grupo titulo="💵 Dinheiro, boleto e transferência" qtd={itens.filter((i) => outros(i.paymentMethod)).length} total={soma(itens.filter((i) => outros(i.paymentMethod)))}>
+            <Grupo titulo="💵 Dinheiro, boleto e transferência" qtd={itens.filter((i) => outros(i.paymentMethod)).length} total={umGrupo ? undefined : soma(itens.filter((i) => outros(i.paymentMethod)))} aberto={umGrupo}>
               {lista(itens.filter((i) => outros(i.paymentMethod)))}
             </Grupo>
           )}
@@ -250,6 +228,26 @@ export function Expenses() {
                   </li>
                 ))}
               </ul>
+            </Grupo>
+          )}
+          {(totalCred > 0 || subs.length > 0) && (
+            <Grupo titulo="ℹ️ Por forma de pagamento" id="gastos-formas">
+              {(
+                [
+                  ['Pix e débito', totalPix],
+                  ['Crédito', totalCred],
+                  ['Dinheiro, boleto e transferência', totalOutros],
+                ] as const
+              ).map(([t, v]) => (
+                <div className="detalhe-linha" key={t}>
+                  <span>{t}</span>
+                  <b>{brl(v)}</b>
+                </div>
+              ))}
+              <p className="dica-suave">
+                {subs.length > 0 && `Inclui ${brl(soma(subs))} de assinaturas. `}
+                {totalCred > 0 && 'O crédito entra no mês pela conta do cartão, em Contas, nunca em dobro.'}
+              </p>
             </Grupo>
           )}
           {catList.length > 1 && (

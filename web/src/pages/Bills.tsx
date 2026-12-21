@@ -5,7 +5,6 @@ import { del, get, patch, post } from '../api';
 import { useMe } from '../hooks';
 import { Loading, toast } from '../components/Layout';
 import { ICONE_TIPO, useCards } from './Cards';
-import { Balanco, type Balance, type VsPrevious } from '../components/Balanco';
 import {
   Grupo,
   Anexos,
@@ -109,7 +108,6 @@ export function Bills() {
     queryKey: ['bills', mes],
     queryFn: () => get<BillsResponse>(`/api/bills?month=${mes}`),
   });
-  const painel = useQuery({ queryKey: ['dashboard', mes], queryFn: () => get<{ balance: Balance; vsPrevious: VsPrevious }>(`/api/dashboard?month=${mes}`) });
   const [aberta, setAberta] = useState<string | null>(sp.get('conta'));
   const [form, setForm] = useState<BillItem | 'nova' | null>(null);
 
@@ -162,11 +160,6 @@ export function Bills() {
               <b>{brl(data.totals.pendingCents)}</b>
             </div>
           </div>
-          {painel.data && (
-            <Grupo titulo="📊 Balanço completo do mês" total={painel.data.balance.totalCents}>
-              <Balanco b={painel.data.balance} vs={painel.data.vsPrevious} temParceiro={!!me.partner} />
-            </Grupo>
-          )}
           {data.items.length === 0 && (
             <Vazio icone="🧾">Nenhuma conta em {nomeMes(mes)}. Cadastre aluguel, luz, internet e outras contas fixas: elas se repetem todo mês e você recebe aviso no celular antes do vencimento.</Vazio>
           )}
@@ -176,7 +169,10 @@ export function Bills() {
                 key={titulo}
                 titulo={titulo}
                 qtd={lista.length}
-                total={lista.reduce((t, b) => t + (b.month.paidAmountCents ?? b.month.amountCents), 0)}
+                id={`contas-${titulo}`}
+                aberto={titulo !== 'Pagas'}
+                // O total de cada lista já está no topo; só o atraso precisa do próprio valor, quando há outras a pagar.
+                total={titulo === 'Atrasadas' && grupos[1][1].length > 0 ? lista.reduce((t, b) => t + b.month.amountCents, 0) : undefined}
                 tom={titulo === 'Atrasadas' ? 'alerta' : titulo === 'Pagas' ? 'ok' : undefined}
               >
                 <ul className="itens">
