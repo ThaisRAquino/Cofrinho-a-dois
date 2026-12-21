@@ -40,6 +40,7 @@ import { subscriptionRoutes } from './routes/subscriptions';
 import { dashboardRoutes } from './routes/dashboard';
 import { checkRoutes } from './routes/check';
 import { assistantRoutes } from './routes/assistant';
+import { notifySettingsRoutes } from './notify/settings';
 import { memoryPusher, type Pusher } from './lib/push';
 
 export interface AppDeps {
@@ -264,6 +265,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(choreRoutes);
   await app.register(agendaRoutes);
   await app.register(shoppingRoutes);
+  await app.register(notifySettingsRoutes);
   registerAttachmentKind('expense', (db, user, id) => expenseVisible(db, user, id));
   await app.register(goalRoutes);
   await app.register(cardRoutes);

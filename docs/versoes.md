@@ -2,6 +2,7 @@
 
 | Versão | O que mudou |
 | --- | --- |
+| 0.14.0 | Lembretes (5ª parte da Agenda): cada compromisso avisa no celular 1 dia, 1 hora ou 15 minutos antes, para quem é dono; resumo da manhã opcional, pelo celular ou por e-mail; horário de silêncio por pessoa (22h às 7h de início), que vale para todos os avisos do dia a dia; tudo escolhido em uma tela só |
 | 0.13.0 | Contas e assinaturas na Agenda (4ª parte): cada conta aparece no dia do vencimento, com valor e se está paga, e cada assinatura no dia da cobrança; são as mesmas de Finanças, e tocar abre a tela dela |
 | 0.12.0 | Lista de compras (3ª parte da Agenda): aba Compras com a lista da casa e a de cada compra marcada; quantidade, quem pediu e quem comprou; ao concluir, lança o valor em Gastos já preenchido ou aponta o gasto que já existe, sem duplicar; o que faltou continua na lista |
 | 0.11.0 | Aviso no celular 3 vezes ao dia até as tarefas ficarem feitas (horários por pessoa). Aba Agenda no lugar de Afazeres (2ª parte da Agenda): compromissos com hora, categoria com ícone e cor, de quem é, local, observação e repetição (toda semana, todo mês ou dias escolhidos); telas Hoje, Semana, Mês e Tarefas, com filtro de quem; mudar ou apagar só um dia ou este e os próximos, sem duplicar; concluir com um toque, com quem fez e quando; compromissos de hoje no Início |

@@ -1,3 +1,4 @@
+import { FolhaAvisos } from './Avisos';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Cropper, { type Area } from 'react-easy-crop';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -412,6 +413,7 @@ function Biometric() {
 
 /** Liga/desliga as notificações NESTE aparelho (cada celular liga o seu). */
 function Notifications() {
+  const [escolher, setEscolher] = useState(false);
   const [state, setState] = useState<'carregando' | 'ligado' | 'desligado' | 'bloqueado' | 'sem-suporte' | 'ios-instalar'>('carregando');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -470,8 +472,12 @@ function Notifications() {
     <section className="cartao" aria-labelledby="notif">
       <h2 id="notif">Notificações</h2>
       <p style={{ marginTop: 0 }}>
-        Avisos de contas perto do vencimento e de segurança chegam direto no celular. Avisos de segurança também vão por e-mail.
+        Avisos de tarefas, compromissos, contas e segurança chegam direto no celular. Avisos de segurança também vão por e-mail.
       </p>
+      <button type="button" className="botao secundario" style={{ marginBottom: 12 }} onClick={() => setEscolher(true)}>
+        Escolher avisos e horários
+      </button>
+      {escolher && <FolhaAvisos onClose={() => setEscolher(false)} />}
       {msg && <div className="alerta info">{msg}</div>}
       {state === 'ligado' && (
         <>

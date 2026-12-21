@@ -46,6 +46,7 @@ export interface Compromisso {
   repeat: Repete;
   weekdays: number[];
   until: string | null;
+  remind: number | null;
   done: Feito | null;
   version: number;
 }
@@ -508,6 +509,7 @@ function FormCompromisso({ c, data, topo, onClose, onCriado }: { c: Compromisso 
   const [obs, setObs] = useState(c?.notes ?? '');
   const [repete, setRepete] = useState<Repete>(c?.repeat ?? 'nao');
   const [dias, setDias] = useState<number[]>(c?.weekdays ?? []);
+  const [lembrete, setLembrete] = useState(String(c ? (c.remind ?? 'nao') : 60));
   const [ate, setAte] = useState(c?.until ?? '');
   const [soEu, setSoEu] = useState(c?.private ?? false);
   /** Em compromisso que se repete: o que a pessoa quer fazer, antes de escolher se é só este dia. */
@@ -530,6 +532,7 @@ function FormCompromisso({ c, data, topo, onClose, onCriado }: { c: Compromisso 
       repeat: repete,
       weekdays: repete === 'dias' ? dias : [],
       until: repete !== 'nao' && ate ? ate : null,
+      remind: lembrete === 'nao' ? null : Number(lembrete),
     };
     const ok = c
       ? await run(() => patch(`/api/agenda/${c.id}`, { ...body, day: c.date, scope, version: c.version }), { ok: 'Compromisso salvo.', keys: KEYS })
@@ -635,6 +638,29 @@ function FormCompromisso({ c, data, topo, onClose, onCriado }: { c: Compromisso 
             🔒 Só eu vejo
           </Interruptor>
         )}
+        <div className="campo">
+          <span className="rotulo">🔔 Lembrete no celular</span>
+          <Escolha
+            label="Lembrete"
+            value={!ini && lembrete === '15' ? '60' : lembrete}
+            onChange={setLembrete}
+            options={
+              ini
+                ? [
+                    ['1440', '1 dia antes'],
+                    ['60', '1 hora antes'],
+                    ['15', '15 min antes'],
+                    ['nao', 'Sem lembrete'],
+                  ]
+                : [
+                    ['1440', 'Na véspera, 9h'],
+                    ['60', 'No dia, 9h'],
+                    ['nao', 'Sem lembrete'],
+                  ]
+            }
+          />
+          {me.partner && lembrete !== 'nao' && <span className="dica">{quem === 'nos' ? 'Chega para os dois.' : `Chega só para ${meu ? 'você' : me.partner.displayName}.`}</span>}
+        </div>
         <div className="campo">
           <span className="rotulo">Repetir</span>
           <Escolha label="Repetir" value={repete} onChange={setRepete} options={REPETE} />

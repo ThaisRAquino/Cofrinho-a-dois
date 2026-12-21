@@ -39,6 +39,12 @@ export const users = pgTable(
     avatarKey: text('avatar_key'),
     /** Horas do dia em que a pessoa é avisada das tarefas que faltam (vazio = desligado). */
     choreNotifyHours: text('chore_notify_hours').notNull().default('9,14,20'),
+    /** Horário de silêncio (horas de São Paulo): nada toca nele. Iguais = sem silêncio. */
+    quietFrom: integer('quiet_from').notNull().default(22),
+    quietTo: integer('quiet_to').notNull().default(7),
+    /** Resumo da manhã: hora (vazio = desligado) e por onde chega ('celular' | 'email' | 'ambos'). */
+    morningHour: integer('morning_hour'),
+    morningBy: text('morning_by').notNull().default('celular'),
     coupleId: uuid('couple_id')
       .notNull()
       .references(() => couples.id),
@@ -673,6 +679,8 @@ export const events = pgTable(
     repeat: text().notNull().default('nao'), // 'nao' | 'semana' | 'mes' | 'dias'
     weekdays: text(), // só para 'dias': "1,3"
     until: text(), // último dia (AAAA-MM-DD)
+    /** Lembrete: minutos antes (15, 60 ou 1440). Vazio = sem lembrete. */
+    remind: integer().default(60),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     version: integer().notNull().default(1),
     createdAt: now(),

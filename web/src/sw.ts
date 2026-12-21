@@ -14,7 +14,7 @@ self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
 // Notificação chegando do servidor.
 self.addEventListener('push', (event) => {
-  let data: { title?: string; body?: string; url?: string; tag?: string } = {};
+  let data: { title?: string; body?: string; url?: string; tag?: string; silent?: boolean } = {};
   try {
     data = event.data?.json() ?? {};
   } catch {
@@ -27,7 +27,8 @@ self.addEventListener('push', (event) => {
       badge: '/icons/badge-96.png',
       tag: data.tag,
       // Aviso novo com a mesma tag substitui o antigo, mas toca de novo (senão chegaria em silêncio).
-      renotify: !!data.tag,
+      renotify: !!data.tag && !data.silent,
+      silent: !!data.silent,
       data: { url: data.url ?? '/' },
       lang: 'pt-BR',
     } as NotificationOptions),

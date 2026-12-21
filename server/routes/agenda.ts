@@ -43,6 +43,7 @@ const base = z.object({
     .transform((d) => [...new Set(d)].sort((a, b) => a - b))
     .default([]),
   until: date.nullable().default(null),
+  remind: z.union([z.literal(15), z.literal(60), z.literal(1440)], { error: 'Lembrete: 15 minutos, 1 hora ou 1 dia antes.' }).nullable().default(60),
 });
 
 type Event = typeof events.$inferSelect;
@@ -105,6 +106,7 @@ function view(e: Event, d: string, m?: typeof eventDays.$inferSelect) {
     repeat: e.repeat,
     weekdays: e.weekdays ? e.weekdays.split(',').map(Number) : [],
     until: e.until,
+    remind: e.remind,
     done: m?.doneBy && m.doneAt ? { by: m.doneBy, at: m.doneAt } : null,
     version: e.version,
   };
@@ -232,7 +234,7 @@ export async function agendaRoutes(app: FastifyInstance) {
     const mark = await dayOf(e, day);
     if (fields.private !== undefined && fields.private !== e.private && e.ownerId !== user.id) throw forbidden('Só quem criou pode mudar quem vê.');
     const given = Object.fromEntries(Object.entries(fields).filter(([, x]) => x !== undefined)) as Partial<z.output<typeof base>>;
-    const before = { title: e.title, startTime: e.startTime, endTime: e.endTime, forId: e.forId, private: e.private, category: e.category as (typeof CATEGORIAS_AGENDA)[number], place: e.place, notes: e.notes };
+    const before = { title: e.title, startTime: e.startTime, endTime: e.endTime, forId: e.forId, private: e.private, category: e.category as (typeof CATEGORIAS_AGENDA)[number], place: e.place, notes: e.notes, remind: e.remind as 15 | 60 | 1440 | null };
     const rule = { repeat: e.repeat as 'nao' | 'semana' | 'mes' | 'dias', weekdays: e.weekdays ? e.weekdays.split(',').map(Number) : [], until: e.until };
     const repeats = e.repeat !== 'nao';
     const only = repeats && sc === 'dia';

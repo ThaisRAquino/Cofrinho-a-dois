@@ -41,6 +41,8 @@ test('criar, concluir, repetir, mudar só um dia, filtrar e esconder', async ({ 
   await novo('Consulta', 'Bruno', async () => {
     await a.getByLabel('Começa').fill('14:00');
     await a.getByLabel('Termina').fill('15:00');
+    await a.getByRole('radio', { name: '15 min antes' }).click();
+    await expect(a.getByText('Chega só para Bruno.')).toBeVisible();
   });
   await novo('Surpresa', 'Eu', async () => {
     await a.getByText('Só eu vejo').click();
@@ -93,6 +95,7 @@ test('criar, concluir, repetir, mudar só um dia, filtrar e esconder', async ({ 
   await expect(a.getByRole('region', { name: /15\// }).getByText('Cinema')).toBeVisible();
   await expect(a.getByRole('button', { name: /^15\/.*1 compromisso/ })).toBeVisible();
 
+  const hojeISO = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
   // Conta e assinatura no dia delas; tocar abre em Finanças
   const dia = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', day: 'numeric' }).format(new Date()));
   await celB.request.post('/api/bills', { data: { name: 'Conta de luz', amountCents: 18000, dueDay: dia, shared: true } });
@@ -109,4 +112,17 @@ test('criar, concluir, repetir, mudar só um dia, filtrar e esconder', async ({ 
 
   await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Início' }).click();
   await expect(a.getByRole('heading', { name: 'Hoje na agenda' })).toBeVisible();
+
+  // Avisos: resumo da manhã e silêncio de cada um
+  const itens = (await (await celA.request.get(`/api/agenda?from=${hojeISO}&to=${hojeISO}`)).json()).items;
+  expect(itens.find((i: { title: string }) => i.title === 'Consulta').remind).toBe(15);
+  await a.goto('/perfil');
+  await a.getByRole('button', { name: 'Escolher avisos e horários' }).click();
+  const avisos = a.getByRole('dialog', { name: 'Meus avisos' });
+  await avisos.getByText('Resumo da manhã').click();
+  await avisos.getByLabel('Das', { exact: true }).selectOption('20');
+  await avisos.getByRole('button', { name: 'Salvar' }).click();
+  await expect(avisos).toHaveCount(0);
+  expect(await (await celA.request.get('/api/notify/settings')).json()).toMatchObject({ choreHours: [9, 14], quietFrom: 20, quietTo: 7, morningHour: 8 });
+  expect(await (await celB.request.get('/api/notify/settings')).json()).toMatchObject({ choreHours: [9, 14, 20], quietFrom: 22, morningHour: null });
 });

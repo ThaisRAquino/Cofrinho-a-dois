@@ -103,7 +103,7 @@ export function statusOf(bm: Pick<BillMonth, 'paidAt' | 'dueDate'>, today = spTo
 }
 
 /** Contas que a pessoa pode ver (dela + do casal). */
-export function visibleBills(db: Db, user: SessionUser) {
+export function visibleBills(db: Db, user: Pick<SessionUser, 'id' | 'coupleId'>) {
   return db
     .select()
     .from(bills)
