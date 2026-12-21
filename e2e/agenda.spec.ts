@@ -31,6 +31,7 @@ test('criar, concluir, repetir, mudar só um dia, filtrar e esconder', async ({ 
     await a.getByRole('radiogroup', { name: 'De quem é' }).getByRole('radio', { name: quem }).click();
     await extra();
     await a.getByRole('button', { name: 'Salvar compromisso' }).click();
+    if (titulo === 'Mercado') await a.getByRole('dialog', { name: 'Editar compromisso' }).getByRole('button', { name: 'Fechar' }).click(); // compras abre a lista
     await expect(a.getByRole('dialog')).toHaveCount(0);
   };
   await novo('Mercado', 'Nós dois', async () => {

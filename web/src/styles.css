@@ -1826,3 +1826,49 @@ details > summary.botao-link {
   align-items: center;
   gap: 5px;
 }
+
+/* Lista de compras */
+.novo-item {
+  display: grid;
+  grid-template-columns: 1fr 92px 52px;
+  gap: 8px;
+}
+.novo-item input {
+  min-width: 0;
+  padding: 10px 12px;
+}
+.novo-item .botao {
+  padding: 0;
+  width: 52px;
+  font-size: 1.4rem;
+}
+.item-compra .abrir {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.compra-feita + .compra-feita {
+  border-top: 1px solid var(--lilas-100);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.compra-feita .linha-botoes {
+  margin-top: 8px;
+}
+.resumo-compras {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+@media (max-width: 420px) {
+  .abas:has(> :nth-child(5)) button {
+    font-size: 14px;
+    padding: 0 2px;
+  }
+}

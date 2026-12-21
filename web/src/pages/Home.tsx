@@ -6,6 +6,7 @@ import { InstallApp } from '../components/InstallApp';
 import { Avatar } from '../components/Avatar';
 import { brl, diaMes, diasAte, hojeSP, mesAtual, nomeMes, TZ } from '../ui';
 import { CompromissosDeHoje, useProximoCompromisso } from './Agenda';
+import { useCompras } from './Compras';
 import { resumoSemana, TarefasDeHoje, useHoje, useSemanaAtual } from './Chores';
 import type { Dashboard } from './Finance';
 
@@ -40,6 +41,7 @@ export function Home() {
   const d = useQuery({ queryKey: ['dashboard', mes], queryFn: () => get<Dashboard>(`/api/dashboard?month=${mes}`) }).data;
   const semana = resumoSemana(useSemanaAtual(hoje).data?.days, hoje);
   const proximo = useProximoCompromisso(hoje);
+  const compras = useCompras().data?.items.filter((i) => !i.bought) ?? [];
   const metas = d?.goals ?? [];
   const guardado = metas.reduce((s, g) => s + g.savedCents, 0);
 
@@ -109,6 +111,13 @@ export function Home() {
               </>
             )}
           </span>
+        </Link>
+        <Link className="modulo" to="/agenda?aba=compras">
+          <span className="emoji" aria-hidden>
+            🛒
+          </span>
+          <span className="titulo">Compras</span>
+          <span className="sub">{compras.length === 0 ? 'Nada na lista agora' : <b>{compras.length === 1 ? 'Falta 1 item' : `Faltam ${compras.length} itens`}</b>}</span>
         </Link>
         <Link className="modulo" to="/metas">
           <span className="emoji" aria-hidden>

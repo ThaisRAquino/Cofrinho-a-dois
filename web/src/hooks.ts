@@ -37,10 +37,11 @@ const REALTIME_KEYS: Record<string, string[]> = {
   bills: ['bills', 'dashboard'],
   reminders: ['reminders'],
   chores: ['chores'],
-  agenda: ['agenda'],
+  agenda: ['agenda', 'shopping'],
+  shopping: ['shopping'],
   goals: ['goals', 'goal', 'dashboard'],
   cards: ['cards', 'purchases', 'dashboard', 'bills'],
-  expenses: ['expenses', 'cards', 'purchases', 'dashboard', 'bills'],
+  expenses: ['shopping', 'expenses', 'cards', 'purchases', 'dashboard', 'bills'],
   incomes: ['incomes', 'dashboard'],
   subscriptions: ['subscriptions', 'expenses', 'dashboard', 'purchases', 'bills'],
 };

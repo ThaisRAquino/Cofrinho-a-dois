@@ -54,7 +54,7 @@ interface ExpensesResponse {
   items: Expense[];
   totals: { totalCents: number; outsideCardCents: number; creditCents: number; byCategory: Record<string, number> };
 }
-const KEYS = [['expenses'], ['cards'], ['purchases'], ['bills'], ['dashboard']];
+const KEYS = [['shopping'], ['expenses'], ['cards'], ['purchases'], ['bills'], ['dashboard']];
 
 export function AbasDinheiro() {
   return (
@@ -341,19 +341,27 @@ function DetalheGasto({ e, onClose }: { e: Expense; onClose: () => void }) {
 
 const FORMAS_RAPIDAS = ['pix', 'debito', 'credito', 'dinheiro', 'boleto', 'transferencia'] as const;
 
-function FormGasto({ e, onClose }: { e: Expense | null; onClose: () => void }) {
+/** Lançamento que vem da lista de compras: já preenchido, e ligado à compra para nunca lançar duas vezes. */
+export interface GastoDaCompra {
+  tripId: string;
+  description: string;
+  date: string;
+  shared: boolean;
+}
+
+export function FormGasto({ e, compra, onClose }: { e: Expense | null; compra?: GastoDaCompra; onClose: () => void }) {
   const me = useMe().data!;
   const cards = useCards();
   const ativos = cards.data?.cards.filter((c) => !c.archived && c.kind !== 'carne' && c.kind !== 'boleto') ?? [];
   const { busy, erro, setErro, run } = useAcao();
   const [valor, setValor] = useState<number | null>(e?.amountCents ?? null);
-  const [desc, setDesc] = useState(e?.description ?? '');
+  const [desc, setDesc] = useState(e?.description ?? compra?.description ?? '');
   const [categoria, setCategoria] = useState(e?.category ?? 'mercado');
   const [forma, setForma] = useState(e?.paymentMethod ?? 'pix');
   const [cardId, setCardId] = useState(e?.card?.id ?? '');
   const [parcelas, setParcelas] = useState('1');
-  const [data, setData] = useState(e?.date ?? hojeSP());
-  const [shared, setShared] = useState(e?.shared ?? false);
+  const [data, setData] = useState(e?.date ?? compra?.date ?? hojeSP());
+  const [shared, setShared] = useState(e?.shared ?? compra?.shared ?? false);
   const [notas, setNotas] = useState(e?.notes ?? '');
   const [foto, setFoto] = useState<File | null>(null);
   const [novoCartao, setNovoCartao] = useState(false);
@@ -380,6 +388,7 @@ function FormGasto({ e, onClose }: { e: Expense | null; onClose: () => void }) {
       category: categoria,
       paymentMethod: forma,
       notes: notas.trim() || null,
+      tripId: compra?.tripId,
       ...(credito ? { cardId: card, installments: Number(parcelas) || 1 } : { shared }),
     };
     let fotoFalhou = false;

@@ -51,6 +51,7 @@ const ACOES: Record<string, string> = {
   'event.deleted': 'apagou o compromisso',
   'event.done': 'concluiu o compromisso',
   'event.undone': 'reabriu o compromisso',
+  'shopping.finished': 'concluiu a compra',
   'chore.created': 'criou a tarefa',
   'chore.updated': 'alterou a tarefa',
   'chore.paused': 'pausou a tarefa',

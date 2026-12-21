@@ -695,3 +695,49 @@ export const eventDays = pgTable(
   },
   (t) => [primaryKey({ columns: [t.eventId, t.date] })],
 );
+
+/** Uma ida às compras concluída: o que foi comprado e o gasto lançado por ela (no máximo um). */
+export const shoppingTrips = pgTable(
+  'shopping_trips',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    coupleId: uuid('couple_id')
+      .notNull()
+      .references(() => couples.id),
+    eventId: uuid('event_id').references(() => events.id), // vazio = lista fixa "Compras da casa"
+    eventDate: text('event_date'),
+    date: text().notNull(), // dia da compra
+    closedBy: uuid('closed_by')
+      .notNull()
+      .references(() => users.id),
+    expenseId: uuid('expense_id').references(() => expenses.id),
+    /** A pessoa disse que não precisa lançar o valor. */
+    dismissed: boolean().notNull().default(false),
+    createdAt: now(),
+  },
+  (t) => [index('shopping_trips_couple_idx').on(t.coupleId, t.createdAt), uniqueIndex('shopping_trips_event_uq').on(t.eventId, t.eventDate), uniqueIndex('shopping_trips_expense_uq').on(t.expenseId)],
+);
+
+/** Itens da lista de compras. Sem compromisso = lista fixa "Compras da casa". */
+export const shoppingItems = pgTable(
+  'shopping_items',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    coupleId: uuid('couple_id')
+      .notNull()
+      .references(() => couples.id),
+    eventId: uuid('event_id').references(() => events.id),
+    eventDate: text('event_date'),
+    name: text().notNull(),
+    qty: text(),
+    askedBy: uuid('asked_by')
+      .notNull()
+      .references(() => users.id),
+    boughtBy: uuid('bought_by').references(() => users.id),
+    boughtAt: timestamp('bought_at', { withTimezone: true }),
+    tripId: uuid('trip_id').references(() => shoppingTrips.id), // compra concluída: sai da lista
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    createdAt: now(),
+  },
+  (t) => [index('shopping_items_couple_idx').on(t.coupleId, t.tripId), index('shopping_items_event_idx').on(t.eventId, t.eventDate)],
+);
