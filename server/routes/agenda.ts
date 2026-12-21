@@ -8,8 +8,10 @@ import { actorOf } from '../auth/apiKeys';
 import { badRequest, conflict, forbidden, notFound } from '../errors';
 import { patchOf } from '../lib/items';
 import { logActivity } from '../lib/activity';
-import { DATE_RE, addDays, dayDiff, dueDateIn, spToday } from '../lib/time';
+import { DATE_RE, addDays, addMonths, dayDiff, dueDateIn, spToday } from '../lib/time';
+import { peekMonths, statusOf, visibleBills } from './bills';
 import { weekdayOf } from './chores';
+import { chargesBetween, visibleSubscriptions } from './subscriptions';
 
 export const CATEGORIAS_AGENDA = ['casa', 'compras', 'saude', 'pet', 'trabalho', 'lazer', 'financeiro', 'outro'] as const;
 
@@ -176,12 +178,39 @@ export async function agendaRoutes(app: FastifyInstance) {
     if (!p) throw badRequest('Escolha de quem é o compromisso.');
   }
 
-  app.get('/api/agenda', async (req) => {
-    const user = requireUser(req);
-    const q = z.object({ from: date, to: date }).parse(req.query);
+  const period = (query: unknown) => {
+    const q = z.object({ from: date, to: date }).parse(query);
     const size = dayDiff(q.from, q.to);
     if (size < 0 || size > 61) throw badRequest('Período inválido (até 62 dias).');
+    return q;
+  };
+
+  app.get('/api/agenda', async (req) => {
+    const user = requireUser(req);
+    const q = period(req.query);
     return { today: spToday(), items: await agendaBetween(db, user, q.from, q.to) };
+  });
+
+  /** Contas no dia do vencimento e assinaturas no dia da cobrança. São as mesmas de Finanças, só mostradas aqui. */
+  app.get('/api/agenda/finance', async (req) => {
+    const user = requireUser(req);
+    const q = period(req.query);
+    const today = spToday();
+    const list = await visibleBills(db, user);
+    const items = [];
+    // Um vencimento mudado à mão pode cair no mês vizinho.
+    for (let m = addMonths(q.from.slice(0, 7), -1); m <= addMonths(q.to.slice(0, 7), 1); m = addMonths(m, 1)) {
+      for (const r of await peekMonths(db, list, m)) {
+        if (r.dueDate < q.from || r.dueDate > q.to) continue;
+        const b = list.find((x) => x.id === r.billId)!;
+        items.push({ kind: 'conta' as const, id: b.id, month: m, date: r.dueDate, name: b.name, amountCents: r.paidAt ? (r.paidAmountCents ?? r.amountCents) : r.amountCents, status: statusOf(r, today), ownerId: b.ownerId, shared: b.shared });
+      }
+    }
+    const { subs, overrides } = await visibleSubscriptions(db, user);
+    for (const c of chargesBetween(subs, overrides, q.from, q.to)) {
+      items.push({ kind: 'assinatura' as const, id: c.sub.id, month: c.month, date: c.date, name: c.sub.name, amountCents: c.amountCents, status: null, ownerId: c.sub.ownerId, shared: c.sub.shared });
+    }
+    return { items: items.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name)) };
   });
 
   app.post('/api/agenda', async (req, reply) => {

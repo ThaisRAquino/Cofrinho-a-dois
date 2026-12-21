@@ -5,7 +5,7 @@ import { del, get, patch, post } from '../api';
 import { useMe } from '../hooks';
 import { Avatar } from '../components/Avatar';
 import { Loading, toast } from '../components/Layout';
-import { Cabecalho, Campo, diaMes, Erro, Escolha, Folha, Interruptor, mesAtual, pessoa, SeletorMes, somaMes, useAcao } from '../ui';
+import { brl, Cabecalho, Campo, diaMes, Erro, Escolha, Folha, Interruptor, mesAtual, pessoa, SeletorMes, somaMes, useAcao } from '../ui';
 import { Compras, FolhaValor, ListaItens, ResumoCompras, useCompras, type Compra } from './Compras';
 import {
   DIAS,
@@ -71,6 +71,24 @@ const horaCurta = (t: string) => `${Number(t.slice(0, 2))}h${t.slice(3) === '00'
 function useAgenda(from: string, to: string) {
   return useQuery({ queryKey: ['agenda', from, to], queryFn: () => get<{ items: Compromisso[] }>(`/api/agenda?from=${from}&to=${to}`) });
 }
+
+/** Conta ou assinatura de Finanças, mostrada no dia dela. */
+interface ItemFinanceiro {
+  kind: 'conta' | 'assinatura';
+  id: string;
+  month: string;
+  date: string;
+  name: string;
+  amountCents: number;
+  status: 'paga' | 'atrasada' | 'vence_hoje' | 'a_vencer' | null;
+  ownerId: string;
+  shared: boolean;
+}
+/** A chave começa com "dashboard" para atualizar junto com tudo que mexe em dinheiro. */
+function useFinanceiro(from: string, to: string) {
+  return useQuery({ queryKey: ['dashboard', 'agenda', from, to], queryFn: () => get<{ items: ItemFinanceiro[] }>(`/api/agenda/finance?from=${from}&to=${to}`) });
+}
+const donoDe = (f: ItemFinanceiro) => (f.shared ? null : f.ownerId);
 
 type Filtro = 'todos' | 'meus' | 'parceiro' | 'nossos';
 type Mostra = (id: string | null) => boolean;
@@ -171,6 +189,7 @@ const Falhou = () => <Erro msg="Não consegui carregar. Confira sua internet." /
 function Hoje({ hoje, mostra, onAbrir, onCriarTarefa }: { hoje: string; mostra: Mostra; onAbrir: (c: Compromisso) => void; onCriarTarefa: () => void }) {
   const q = useAgenda(hoje, hoje);
   const itens = q.data?.items.filter((c) => mostra(c.forId)) ?? [];
+  const financeiro = useFinanceiro(hoje, hoje).data?.items.filter((f) => mostra(donoDe(f))) ?? [];
   return (
     <>
       <section className="cartao" aria-labelledby="t-hoje">
@@ -184,6 +203,14 @@ function Hoje({ hoje, mostra, onAbrir, onCriarTarefa }: { hoje: string; mostra: 
         {q.data && itens.length === 0 && <p style={{ margin: 0 }}>Nenhum compromisso hoje.</p>}
         <Compromissos itens={itens} onAbrir={onAbrir} />
       </section>
+      {financeiro.length > 0 && (
+        <section className="cartao" aria-labelledby="t-contas-hoje">
+          <div className="titulo-cartao">
+            <h2 id="t-contas-hoje">💰 Contas de hoje</h2>
+          </div>
+          <Financeiro itens={financeiro} />
+        </section>
+      )}
       <ResumoCompras />
       <TarefasDoDia hoje={hoje} mostra={mostra} onCriar={onCriarTarefa} />
     </>
@@ -198,6 +225,7 @@ function Semana({ hoje, mostra, onAbrir }: { hoje: string; mostra: Mostra; onAbr
   const domingo = somaDias(segunda, 6);
   const tarefas = useSemana(segunda);
   const agenda = useAgenda(segunda, domingo);
+  const financeiro = useFinanceiro(segunda, domingo).data?.items ?? [];
   return (
     <>
       <div className="seletor-mes">
@@ -220,17 +248,18 @@ function Semana({ hoje, mostra, onAbrir }: { hoje: string; mostra: Mostra; onAbr
       {(tarefas.isLoading || agenda.isLoading) && <Loading />}
       {tarefas.data &&
         agenda.data &&
-        tarefas.data.days.map((d) => <CartaoDia key={d.date} dia={d} compromissos={agenda.data.items.filter((c) => c.date === d.date)} hoje={hoje} mostra={mostra} onAbrir={onAbrir} />)}
+        tarefas.data.days.map((d) => <CartaoDia key={d.date} dia={d} compromissos={agenda.data.items.filter((c) => c.date === d.date)} financeiro={financeiro.filter((f) => f.date === d.date)} hoje={hoje} mostra={mostra} onAbrir={onAbrir} />)}
     </>
   );
 }
 
 /** Um dia com os compromissos, as tarefas daquele dia e, recolhidas, as de todo dia. */
-function CartaoDia({ dia, compromissos, hoje, mostra, onAbrir, acao }: { dia: Dia; compromissos: Compromisso[]; hoje: string; mostra: Mostra; onAbrir: (c: Compromisso) => void; acao?: ReactNode }) {
+function CartaoDia({ dia, compromissos, financeiro, hoje, mostra, onAbrir, acao }: { dia: Dia; compromissos: Compromisso[]; financeiro: ItemFinanceiro[]; hoje: string; mostra: Mostra; onAbrir: (c: Compromisso) => void; acao?: ReactNode }) {
   const me = useMe().data!;
   const lista = useTarefas();
   const d = dia.date;
   const eventos = compromissos.filter((c) => mostra(c.forId));
+  const contas = financeiro.filter((f) => mostra(donoDe(f)));
   const itens = ordena(me, dia.items.filter((i) => mostra(i.assigneeId)));
   const daSemana = itens.filter((i) => i.kind === 'semanal');
   const diarias = itens.filter((i) => i.kind === 'diaria');
@@ -243,8 +272,9 @@ function CartaoDia({ dia, compromissos, hoje, mostra, onAbrir, acao }: { dia: Di
         </h2>
         {acao}
       </div>
-      {eventos.length + itens.length === 0 && <p className="nada">Dia livre</p>}
+      {eventos.length + contas.length + itens.length === 0 && <p className="nada">Dia livre</p>}
       <Compromissos itens={eventos} onAbrir={onAbrir} />
+      <Financeiro itens={contas} />
       {daSemana.length > 0 && <ul className="afazeres">{daSemana.map(linha)}</ul>}
       {diarias.length > 0 && (
         <details>
@@ -268,9 +298,10 @@ function Mes({ hoje, mostra, onAbrir, onCriar }: { hoje: string; mostra: Mostra;
   const q = useAgenda(inicio, fim);
   const tarefas = useSemana(segundaDe(dia));
   const itens = q.data?.items.filter((c) => mostra(c.forId)) ?? [];
+  const financeiro = useFinanceiro(inicio, fim).data?.items.filter((f) => mostra(donoDe(f))) ?? [];
   const dias: string[] = [];
   for (let d = inicio; d <= fim; d = somaDias(d, 1)) dias.push(d);
-  const cats = Object.keys(CATEGORIAS).filter((k) => itens.some((c) => c.category === k));
+  const cats = Object.keys(CATEGORIAS).filter((k) => itens.some((c) => c.category === k) || (k === 'financeiro' && financeiro.length > 0));
   const doDia = tarefas.data?.days.find((d) => d.date === dia);
 
   return (
@@ -291,7 +322,8 @@ function Mes({ hoje, mostra, onAbrir, onCriar }: { hoje: string; mostra: Mostra;
           ))}
           {dias.map((d) => {
             const doMesmoDia = itens.filter((c) => c.date === d);
-            const cores = [...new Set(doMesmoDia.map((c) => c.category))].slice(0, 4);
+            const contas = financeiro.filter((f) => f.date === d).length;
+            const cores = [...new Set([...doMesmoDia.map((c) => c.category), ...(contas ? ['financeiro'] : [])])].slice(0, 4);
             return (
               <button
                 key={d}
@@ -299,7 +331,7 @@ function Mes({ hoje, mostra, onAbrir, onCriar }: { hoje: string; mostra: Mostra;
                 className={`${d.slice(0, 7) === mes ? '' : 'fora'} ${d === hoje ? 'hoje' : ''}`}
                 aria-pressed={d === dia}
                 aria-current={d === hoje ? 'date' : undefined}
-                aria-label={`${diaMes(d)}${doMesmoDia.length ? `, ${doMesmoDia.length} ${doMesmoDia.length === 1 ? 'compromisso' : 'compromissos'}` : ''}`}
+                aria-label={`${diaMes(d)}${doMesmoDia.length ? `, ${doMesmoDia.length} ${doMesmoDia.length === 1 ? 'compromisso' : 'compromissos'}` : ''}${contas ? `, ${contas} ${contas === 1 ? 'conta' : 'contas'}` : ''}`}
                 onClick={() => setDia(d)}
               >
                 {Number(d.slice(8))}
@@ -328,6 +360,7 @@ function Mes({ hoje, mostra, onAbrir, onCriar }: { hoje: string; mostra: Mostra;
         <CartaoDia
           dia={doDia}
           compromissos={itens.filter((c) => c.date === dia)}
+          financeiro={financeiro.filter((f) => f.date === dia)}
           hoje={hoje}
           mostra={mostra}
           onAbrir={onAbrir}
@@ -339,6 +372,32 @@ function Mes({ hoje, mostra, onAbrir, onCriar }: { hoje: string; mostra: Mostra;
         />
       )}
     </>
+  );
+}
+
+/* ---------- Contas e assinaturas ---------- */
+
+function Financeiro({ itens }: { itens: ItemFinanceiro[] }) {
+  if (itens.length === 0) return null;
+  return (
+    <ul className="afazeres">
+      {itens.map((f) => (
+        <li key={f.kind + f.id + f.month} className="compromisso" style={corDe('financeiro')}>
+          <Link to={f.kind === 'conta' ? `/contas?mes=${f.month}&conta=${f.id}` : `/assinaturas?mes=${f.month}&assinatura=${f.id}`} className="abrir" style={{ textDecoration: 'none' }}>
+            <span className="cat" aria-hidden>
+              {f.kind === 'conta' ? '🧾' : '🔁'}
+            </span>
+            <span className="meio">
+              <span className="nome-tarefa">{f.name}</span>
+              <small className={f.status === 'paga' ? 'verde' : f.status === 'atrasada' ? 'vermelho' : ''}>
+                {f.kind === 'assinatura' ? 'Assinatura' : f.status === 'paga' ? '✓ Paga' : f.status === 'atrasada' ? 'Atrasada' : f.status === 'vence_hoje' ? 'Vence hoje' : 'A pagar'}
+              </small>
+            </span>
+            <b>{brl(f.amountCents)}</b>
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }
 

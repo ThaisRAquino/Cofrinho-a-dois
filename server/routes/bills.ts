@@ -14,7 +14,7 @@ import { badRequest, conflict, notFound } from '../errors';
 import { logActivity } from '../lib/activity';
 import { assertOwner, assertVisible, canSee, CATEGORIAS, FORMAS_PAGAMENTO, onlyFor, patchOf } from '../lib/items';
 import { parcelIn } from '../lib/finance';
-import { syncCardBillMonths } from '../lib/cardBills';
+import { cardBillAmounts, syncCardBillMonths } from '../lib/cardBills';
 import { DATE_RE, MONTH_RE, addMonths, dueDateIn, monthDiff, spMonth, spToday } from '../lib/time';
 
 type Bill = typeof bills.$inferSelect;
@@ -68,6 +68,30 @@ export async function ensureMonths(db: Db, list: Bill[], m: string) {
     .from(billMonths)
     .where(and(eq(billMonths.month, m), inArray(billMonths.billId, need.map((b) => b.id))));
   return syncCardBillMonths(db, need, rows);
+}
+
+/** Como ensureMonths, mas só olha: a agenda passeia pelos meses sem criar nem mudar nada em Contas. */
+export async function peekMonths(db: Db, list: Bill[], m: string) {
+  const need = list.filter((b) => activeIn(b, m));
+  if (need.length === 0) return [];
+  const saved = await db
+    .select()
+    .from(billMonths)
+    .where(and(eq(billMonths.month, m), inArray(billMonths.billId, need.map((b) => b.id))));
+  const rows = need.map((b) => {
+    const s = saved.find((x) => x.billId === b.id);
+    return {
+      billId: b.id,
+      month: m,
+      amountCents: s?.amountCents ?? b.amountCents,
+      dueDate: s?.dueDate ?? dueDateIn(m, b.dueDay),
+      paidAt: s?.paidAt ?? null,
+      paidAmountCents: s?.paidAmountCents ?? null,
+      manualAmount: s?.manualAmount ?? false,
+    };
+  });
+  const wanted = await cardBillAmounts(db, need, rows);
+  return rows.map((r) => ({ ...r, amountCents: wanted.get(r) ?? r.amountCents }));
 }
 
 export type BillStatus = 'paga' | 'atrasada' | 'vence_hoje' | 'a_vencer';

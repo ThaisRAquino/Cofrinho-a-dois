@@ -93,6 +93,20 @@ test('criar, concluir, repetir, mudar só um dia, filtrar e esconder', async ({ 
   await expect(a.getByRole('region', { name: /15\// }).getByText('Cinema')).toBeVisible();
   await expect(a.getByRole('button', { name: /^15\/.*1 compromisso/ })).toBeVisible();
 
+  // Conta e assinatura no dia delas; tocar abre em Finanças
+  const dia = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', day: 'numeric' }).format(new Date()));
+  await celB.request.post('/api/bills', { data: { name: 'Conta de luz', amountCents: 18000, dueDay: dia, shared: true } });
+  await celB.request.post('/api/subscriptions', { data: { name: 'Filmes', amountCents: 3990, chargeDay: dia, paymentMethod: 'pix', shared: true } });
+  await a.getByRole('tab', { name: 'Hoje' }).click();
+  const contas = a.getByRole('region', { name: 'Contas de hoje' });
+  await expect(contas.getByText('Vence hoje')).toBeVisible({ timeout: 10_000 });
+  await contas.getByRole('link', { name: /Filmes/ }).click();
+  await expect(a.getByRole('dialog', { name: 'Filmes' })).toBeVisible();
+  await a.goBack();
+  await contas.getByRole('link', { name: /Conta de luz/ }).click();
+  await expect(a.getByRole('dialog', { name: 'Conta de luz' })).toBeVisible();
+  await a.getByRole('dialog').getByRole('button', { name: 'Fechar' }).click();
+
   await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Início' }).click();
   await expect(a.getByRole('heading', { name: 'Hoje na agenda' })).toBeVisible();
 });

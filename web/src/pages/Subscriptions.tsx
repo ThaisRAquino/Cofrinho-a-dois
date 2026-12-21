@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { get, patch, post, put } from '../api';
 import { useMe } from '../hooks';
@@ -38,7 +39,17 @@ export function Subscriptions() {
   const [mes, setMes] = useMes();
   const q = useQuery({ queryKey: ['subscriptions', mes], queryFn: () => get<SubsResponse>(`/api/subscriptions?month=${mes}`) });
   const [form, setForm] = useState<Sub | 'nova' | null>(null);
+  const [sp, setSp] = useSearchParams();
   const [aberta, setAberta] = useState<string | null>(null);
+  // Veio da agenda: abre a assinatura tocada.
+  useEffect(() => {
+    const s = sp.get('assinatura');
+    if (!s) return;
+    setAberta(s);
+    const n = new URLSearchParams(sp);
+    n.delete('assinatura');
+    setSp(n, { replace: true });
+  }, [sp, setSp]);
   const atual = q.data?.items.find((i) => i.id === aberta) ?? null;
   const ativas = q.data?.items.filter((i) => i.status === 'ativa') ?? [];
   const pausadas = q.data?.items.filter((i) => i.status === 'pausada') ?? [];

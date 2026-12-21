@@ -64,9 +64,9 @@ test('montar a lista, riscar, concluir e lançar o valor uma vez só', async ({ 
   await expect(a.getByText(/falta comprar 1/)).toBeVisible();
 
   // Já estava em Gastos: aponta o gasto, sem lançar de novo
+  await celA.request.post('/api/expenses', { data: { description: 'Feira de hoje', amountCents: 3000, category: 'mercado', paymentMethod: 'pix', shared: true } });
   await a.getByRole('button', { name: 'Concluir "Feira"' }).click();
   await expect(a.getByRole('dialog', { name: 'Quanto deu a compra?' })).toBeVisible();
-  await celA.request.post('/api/expenses', { data: { description: 'Feira de hoje', amountCents: 3000, category: 'mercado', paymentMethod: 'pix', shared: true } });
   await a.getByRole('button', { name: 'Feira de hoje' }).click({ timeout: 10_000 });
   await expect(a.getByRole('dialog')).toHaveCount(0);
   const gastos = (await (await celA.request.get('/api/expenses')).json()).items;

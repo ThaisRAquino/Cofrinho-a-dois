@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setup, reset, createCouple, type Ctx } from './helpers';
 import { occursOn } from '../server/routes/agenda';
+import { addMonths, dueDateIn, spToday } from '../server/lib/time';
 
 let ctx: Ctx;
 beforeAll(async () => (ctx = await setup()));
@@ -94,5 +95,47 @@ describe('agenda', () => {
     expect((await a.patch(`/api/agenda/${e.id}`, { forId: null, version: 1 })).statusCode).toBe(400);
     expect((await a.patch(`/api/agenda/${e.id}`, { forId: null, private: false, version: 1 })).statusCode).toBe(200);
     expect(await lista(b, '2027-01-01', '2027-01-31')).toHaveLength(1);
+  });
+});
+
+describe('contas e assinaturas na agenda', () => {
+  const fin = async (c: Cliente, from: string, to: string) => (await c.get(`/api/agenda/finance?from=${from}&to=${to}`)).json().items as any[];
+
+  it('mostra as mesmas de Finanças, sem criar nem mudar nada, e respeita o cadeado', async () => {
+    const { a, b } = await createCouple(ctx);
+    const hoje = spToday();
+    const mes = hoje.slice(0, 7);
+    const [m1, m2] = [addMonths(mes, 1), addMonths(mes, 2)];
+    const luz = (await a.post('/api/bills', { name: 'Luz', amountCents: 18000, dueDay: 31, shared: true })).json();
+    await a.post('/api/bills', { name: 'Só da Ana', amountCents: 5000, dueDay: 10 });
+    await a.post('/api/subscriptions', { name: 'Filmes', amountCents: 3990, chargeDay: 15, paymentMethod: 'pix', shared: true });
+    const linhas = async () => (await ctx.client`select * from bill_months order by id`).map((r) => ({ ...r }));
+    const antes = await linhas();
+
+    const doMes = await fin(a, `${m1}-01`, dueDateIn(m1, 31));
+    expect(doMes).toMatchObject([
+      { kind: 'conta', name: 'Só da Ana', date: `${m1}-10`, amountCents: 5000, status: 'a_vencer' },
+      { kind: 'assinatura', name: 'Filmes', date: `${m1}-15`, amountCents: 3990 },
+      { kind: 'conta', name: 'Luz', date: dueDateIn(m1, 31), amountCents: 18000 },
+    ]);
+    expect((await fin(b, `${m1}-01`, dueDateIn(m1, 31))).map((i) => i.name)).toEqual(['Filmes', 'Luz']);
+    expect(await linhas()).toEqual(antes); // só olhou
+
+    // pagar em Contas aparece aqui, com o valor pago
+    expect((await a.post(`/api/bills/${luz.id}/months/${mes}/pay`, { paidAmountCents: 17550 })).statusCode).toBe(200);
+    expect((await fin(b, `${mes}-01`, dueDateIn(mes, 31))).find((i) => i.name === 'Luz')).toMatchObject({ status: 'paga', amountCents: 17550 });
+    expect((await a.get(`/api/agenda/finance?from=${mes}-01&to=${m2}-28`)).statusCode).toBe(400);
+  });
+
+  it('conta de cartão mostra a fatura lançada, igual a Contas', async () => {
+    const { a } = await createCouple(ctx);
+    const m1 = addMonths(spToday().slice(0, 7), 1);
+    const c = (await a.post('/api/cards', { name: 'Roxinho', closingDay: 25, dueDay: 5, shared: true })).json();
+    await a.post('/api/bills', { name: 'Roxinho', amountCents: 1000, dueDay: 5, category: 'cartao', cardId: c.id, shared: true });
+    await a.post('/api/parcelados', { description: 'Geladeira', cardName: 'Roxinho', kind: 'cartao', installmentCents: 25000, currentInstallment: 2, installments: 12, shared: true });
+    const [naAgenda] = await fin(a, `${m1}-01`, `${m1}-28`);
+    const emContas = (await a.get(`/api/bills?month=${m1}`)).json().items[0].month;
+    expect(naAgenda.amountCents).toBe(25000);
+    expect(emContas.amountCents).toBe(naAgenda.amountCents);
   });
 });
