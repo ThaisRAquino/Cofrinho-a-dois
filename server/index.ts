@@ -4,6 +4,7 @@ import { createDb } from './db/client';
 import { runMigrations } from './db/migrate';
 import { ensureVapidKeys, webPusher } from './lib/push';
 import { startNotificationScheduler } from './notify/scheduler';
+import { emailReady } from './notify/settings';
 import { buildApp } from './app';
 import { brevoMailer, memoryMailer } from './lib/email';
 import { mainStorage, resolveBackupStorage, missingBackupVars } from './storages';
@@ -40,7 +41,7 @@ const stopBackups = backups
   ? startBackupScheduler({ env, db, storage, backups, mailer, log: app.log })
   : (app.log.warn(`Backup desligado. Variáveis vazias: ${missingBackupVars(env).join(', ') || 'nenhuma'}`), () => {});
 
-const stopNotifications = startNotificationScheduler({ db, pusher, log: app.log });
+const stopNotifications = startNotificationScheduler({ db, pusher, mail: emailReady(env) ? { mailer, appUrl: env.APP_URL } : null, log: app.log });
 
 await app.listen({ port: env.PORT, host: '0.0.0.0' });
 

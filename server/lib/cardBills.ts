@@ -41,18 +41,21 @@ export async function launchedByCard(db: Db, cardIds: string[], month: string) {
   return out;
 }
 
+type Open = Pick<BillMonth, 'billId' | 'month' | 'amountCents' | 'paidAt' | 'manualAmount'>;
+
 /**
  * Conta de cartão de crédito em Contas acompanha sozinha a fatura lançada (da fatura aberta em diante: meses depois do atual),
  * enquanto não foi paga e ninguém digitou um valor à mão. Sem nada lançado, fica o valor da conta.
+ * Só calcula: devolve as linhas cujo valor precisa mudar.
  */
-export async function syncCardBillMonths(db: Db, list: Bill[], rows: BillMonth[]) {
+export async function cardBillAmounts<R extends Open>(db: Db, list: Bill[], rows: R[]) {
+  const out = new Map<R, number>();
   const open = rows.filter((r) => !r.paidAt && !r.manualAmount && r.month > spMonth());
-  if (!open.length) return rows;
+  if (!open.length) return out;
   const coupleIds = [...new Set(list.map((b) => b.coupleId))];
   const cs = (await db.select().from(cards).where(inArray(cards.coupleId, coupleIds))).filter((c) => !c.archivedAt && (c.kind === 'cartao' || c.kind === 'terceiro'));
-  if (!cs.length) return rows;
+  if (!cs.length) return out;
   const byMonth = new Map<string, Map<string, number>>();
-  const out = [...rows];
   for (const r of open) {
     const b = list.find((x) => x.id === r.billId);
     const c = b && cs.find((cc) => isLinked(b, cc));
@@ -60,7 +63,15 @@ export async function syncCardBillMonths(db: Db, list: Bill[], rows: BillMonth[]
     if (!byMonth.has(r.month)) byMonth.set(r.month, await launchedByCard(db, cs.map((x) => x.id), r.month));
     const launched = byMonth.get(r.month)!.get(c.id) ?? 0;
     const want = launched > 0 ? launched : b.amountCents;
-    if (want === r.amountCents) continue;
+    if (want !== r.amountCents) out.set(r, want);
+  }
+  return out;
+}
+
+/** Grava o valor das contas de cartão que mudou. */
+export async function syncCardBillMonths(db: Db, list: Bill[], rows: BillMonth[]) {
+  const out = [...rows];
+  for (const [r, want] of await cardBillAmounts(db, list, rows)) {
     const [u] = await db
       .update(billMonths)
       .set({ amountCents: want, version: r.version + 1, updatedAt: new Date() })

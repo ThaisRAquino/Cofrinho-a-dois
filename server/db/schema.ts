@@ -21,6 +21,13 @@ export const couples = pgTable('couples', {
   id: uuid().primaryKey().defaultRandom(),
   name: text().notNull().default('Nosso cofrinho'),
   isDemo: boolean('is_demo').notNull().default(false),
+  /** Chibizinhos: arquivo com os desenhos (guardado no armazenamento, nunca no código) e quem é o primeiro deles. */
+  chibiKey: text('chibi_key'),
+  chibiFirst: uuid('chibi_first'),
+  /** Moedinhas que cada coisa rende. */
+  coinDaily: integer('coin_daily').notNull().default(5),
+  coinWeekly: integer('coin_weekly').notNull().default(15),
+  coinEvent: integer('coin_event').notNull().default(10),
   createdAt: now(),
 });
 
@@ -39,6 +46,15 @@ export const users = pgTable(
     avatarKey: text('avatar_key'),
     /** Horas do dia em que a pessoa é avisada das tarefas que faltam (vazio = desligado). */
     choreNotifyHours: text('chore_notify_hours').notNull().default('9,14,20'),
+    /** Horário de silêncio (horas de São Paulo): nada toca nele. Iguais = sem silêncio. */
+    quietFrom: integer('quiet_from').notNull().default(22),
+    quietTo: integer('quiet_to').notNull().default(7),
+    /** Resumo da manhã: hora (vazio = desligado) e por onde chega ('celular' | 'email' | 'ambos'). */
+    morningHour: integer('morning_hour'),
+    morningBy: text('morning_by').notNull().default('celular'),
+    /** O que o chibizinho está usando: { lugar: item }. */
+    chibiLook: jsonb('chibi_look').$type<Record<string, string>>().notNull().default({}),
+    chibiMotion: boolean('chibi_motion').notNull().default(true),
     coupleId: uuid('couple_id')
       .notNull()
       .references(() => couples.id),
@@ -673,6 +689,8 @@ export const events = pgTable(
     repeat: text().notNull().default('nao'), // 'nao' | 'semana' | 'mes' | 'dias'
     weekdays: text(), // só para 'dias': "1,3"
     until: text(), // último dia (AAAA-MM-DD)
+    /** Lembrete: minutos antes (15, 60 ou 1440). Vazio = sem lembrete. */
+    remind: integer().default(60),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     version: integer().notNull().default(1),
     createdAt: now(),
@@ -694,4 +712,80 @@ export const eventDays = pgTable(
     doneAt: timestamp('done_at', { withTimezone: true }),
   },
   (t) => [primaryKey({ columns: [t.eventId, t.date] })],
+);
+
+/** Uma ida às compras concluída: o que foi comprado e o gasto lançado por ela (no máximo um). */
+export const shoppingTrips = pgTable(
+  'shopping_trips',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    coupleId: uuid('couple_id')
+      .notNull()
+      .references(() => couples.id),
+    eventId: uuid('event_id').references(() => events.id), // vazio = lista fixa "Compras da casa"
+    eventDate: text('event_date'),
+    date: text().notNull(), // dia da compra
+    closedBy: uuid('closed_by')
+      .notNull()
+      .references(() => users.id),
+    expenseId: uuid('expense_id').references(() => expenses.id),
+    /** A pessoa disse que não precisa lançar o valor. */
+    dismissed: boolean().notNull().default(false),
+    createdAt: now(),
+  },
+  (t) => [index('shopping_trips_couple_idx').on(t.coupleId, t.createdAt), uniqueIndex('shopping_trips_event_uq').on(t.eventId, t.eventDate), uniqueIndex('shopping_trips_expense_uq').on(t.expenseId)],
+);
+
+/** Itens da lista de compras. Sem compromisso = lista fixa "Compras da casa". */
+export const shoppingItems = pgTable(
+  'shopping_items',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    coupleId: uuid('couple_id')
+      .notNull()
+      .references(() => couples.id),
+    eventId: uuid('event_id').references(() => events.id),
+    eventDate: text('event_date'),
+    name: text().notNull(),
+    qty: text(),
+    askedBy: uuid('asked_by')
+      .notNull()
+      .references(() => users.id),
+    boughtBy: uuid('bought_by').references(() => users.id),
+    boughtAt: timestamp('bought_at', { withTimezone: true }),
+    tripId: uuid('trip_id').references(() => shoppingTrips.id), // compra concluída: sai da lista
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    createdAt: now(),
+  },
+  (t) => [index('shopping_items_couple_idx').on(t.coupleId, t.tripId), index('shopping_items_event_idx').on(t.eventId, t.eventDate)],
+);
+
+/** Moedinhas: cada ganho e cada compra na lojinha é uma linha. O saldo é a soma. */
+export const coins = pgTable(
+  'coins',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    amount: integer().notNull(),
+    /** De onde veio, ex.: "tarefa:<id>:<dia>". A mesma coisa nunca rende duas vezes. */
+    ref: text().notNull(),
+    at: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('coins_ref_uq').on(t.ref), index('coins_user_idx').on(t.userId)],
+);
+
+/** Itens da lojinha que já são da pessoa (para sempre). */
+export const chibiItems = pgTable(
+  'chibi_items',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    itemId: text('item_id').notNull(),
+    price: integer().notNull(),
+    at: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.itemId] })],
 );

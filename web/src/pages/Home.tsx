@@ -4,8 +4,11 @@ import { get } from '../api';
 import { useMe } from '../hooks';
 import { InstallApp } from '../components/InstallApp';
 import { Avatar } from '../components/Avatar';
+import { Palquinho } from '../chibi/Palquinho';
+import { useBoneco } from '../chibi/Chibi';
 import { brl, diaMes, diasAte, hojeSP, mesAtual, nomeMes, TZ } from '../ui';
 import { CompromissosDeHoje, useProximoCompromisso } from './Agenda';
+import { useCompras } from './Compras';
 import { resumoSemana, TarefasDeHoje, useHoje, useSemanaAtual } from './Chores';
 import type { Dashboard } from './Finance';
 
@@ -40,7 +43,9 @@ export function Home() {
   const d = useQuery({ queryKey: ['dashboard', mes], queryFn: () => get<Dashboard>(`/api/dashboard?month=${mes}`) }).data;
   const semana = resumoSemana(useSemanaAtual(hoje).data?.days, hoje);
   const proximo = useProximoCompromisso(hoje);
+  const compras = useCompras().data?.items.filter((i) => !i.bought) ?? [];
   const metas = d?.goals ?? [];
+  const temChibi = !!useBoneco(me.user.id);
   const guardado = metas.reduce((s, g) => s + g.savedCents, 0);
 
   return (
@@ -54,11 +59,15 @@ export function Home() {
             {live ? 'Sincronizado ao vivo' : 'Conectando...'}
           </span>
         </div>
-        <div className="dupla">
-          <Avatar person={me.user} size={56} />
-          {me.partner && <Avatar person={me.partner} size={56} />}
-        </div>
+        {!temChibi && (
+          <div className="dupla">
+            <Avatar person={me.user} size={56} />
+            {me.partner && <Avatar person={me.partner} size={56} />}
+          </div>
+        )}
       </header>
+
+      {temChibi && <Palquinho me={me} hoje={hoje} contas={d?.bills.toPay} />}
 
       <p className="recadinho">
         <span aria-hidden>💌</span> {MENSAGENS[Math.floor(Date.parse(hoje) / 86400000) % MENSAGENS.length]}
@@ -109,6 +118,13 @@ export function Home() {
               </>
             )}
           </span>
+        </Link>
+        <Link className="modulo" to="/agenda?aba=compras">
+          <span className="emoji" aria-hidden>
+            🛒
+          </span>
+          <span className="titulo">Compras</span>
+          <span className="sub">{compras.length === 0 ? 'Nada na lista agora' : <b>{compras.length === 1 ? 'Falta 1 item' : `Faltam ${compras.length} itens`}</b>}</span>
         </Link>
         <Link className="modulo" to="/metas">
           <span className="emoji" aria-hidden>

@@ -44,7 +44,7 @@ BACKUP_HOUR=3
 
 `SETUP_CODE` é pedido só para criar a primeira conta. Depois disso, novas contas só entram por link de convite.
 
-E-mail (Brevo) entra na etapa 7: `BREVO_API_KEY`, `EMAIL_FROM`, `EMAIL_FROM_NAME`. Sem isso, os e-mails só aparecem no log.
+E-mail (Brevo), usado nos avisos de segurança e no resumo da manhã: `BREVO_API_KEY`, `EMAIL_FROM`, `EMAIL_FROM_NAME`. Sem isso, os e-mails só aparecem no log.
 
 ## 4. Endereço
 

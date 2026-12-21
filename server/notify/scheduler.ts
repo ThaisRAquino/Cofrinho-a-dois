@@ -4,12 +4,14 @@ import { bills, cards, choreDone, chores, purchases, reminders, subscriptionMont
 import { chargesBetween } from '../routes/subscriptions';
 import { invoicesFor } from '../routes/cards';
 import { isLinked } from '../lib/links';
-import { pushOnce, type Pusher } from '../lib/push';
+import { pushOnce as pushNow, type Pusher } from '../lib/push';
 import { addDays, addMonths, dayDiff, lastDayOfMonth, spMonth, spParts, spToday } from '../lib/time';
 import { brl } from '../lib/money';
 import { parcelIn } from '../lib/finance';
 import { fallsOn, parseHours } from '../routes/chores';
 import { ensureMonths } from '../routes/bills';
+import { eventNotifications, morningNotifications, type MailDeps } from './agenda';
+import { isQuiet } from './settings';
 
 export const BILL_HOUR = 9; // avisos de vencimento a partir das 9h (São Paulo)
 
@@ -35,7 +37,7 @@ function listar(items: { emoji: string; title: string }[]) {
 async function choreNotifications(db: Db, pusher: Pusher, now: Date, log?: (e: unknown) => void) {
   const { hour } = spParts(now);
   const today = spToday(now);
-  const people = (await db.select().from(users)).filter((u) => parseHours(u.choreNotifyHours).includes(hour));
+  const people = (await db.select().from(users)).filter((u) => parseHours(u.choreNotifyHours).includes(hour) && !isQuiet(u, hour));
   if (people.length === 0) return [];
   const due = (await db.select().from(chores).where(and(isNull(chores.deletedAt), isNull(chores.pausedAt)))).filter((c) => fallsOn(c, today));
   if (due.length === 0) return [];
@@ -48,7 +50,7 @@ async function choreNotifications(db: Db, pusher: Pusher, now: Date, log?: (e: u
     if (left.length === 0) continue;
     const n = left.length === 1 ? '1 tarefa' : `${left.length} tarefas`;
     const title = hour < 12 ? `Hoje tem ${n} para você 💜` : `Ainda ${left.length === 1 ? 'falta' : 'faltam'} ${n} hoje`;
-    const res = await pushOnce(
+    const res = await pushNow(
       db,
       pusher,
       { userId: u.id, kind: 'chores.today', ref: `${today}:${hour}`, msg: { title, body: `${listar(left)}. Toque para marcar como feita.`, url: '/agenda', tag: 'tarefas-hoje', ttlHours: 3 } },
@@ -63,10 +65,13 @@ async function choreNotifications(db: Db, pusher: Pusher, now: Date, log?: (e: u
  * Roda a cada poucos minutos. Cada aviso tem uma referência única (conta+mês+etapa, lembrete+dia),
  * então nunca chega duas vezes, mesmo se o servidor reiniciar ou rodar duas vezes.
  */
-export async function runNotifications(db: Db, pusher: Pusher, now = new Date(), log?: (e: unknown) => void) {
+export async function runNotifications(db: Db, pusher: Pusher, now = new Date(), log?: (e: unknown) => void, mail: MailDeps | null = null) {
   const p = spParts(now);
   const today = spToday(now);
   const sent: string[] = [];
+  // No silêncio da pessoa o aviso não sai nem fica marcado: vai na primeira hora livre do dia.
+  const quiet = new Set((await db.select().from(users)).filter((u) => isQuiet(u, p.hour)).map((u) => u.id));
+  const pushOnce: typeof pushNow = async (d, ps, o, l) => (quiet.has(o.userId) ? 'duplicate' : pushNow(d, ps, o, l));
 
   // 1) Lembretes programados
   const isLastDay = p.day === lastDayOfMonth(today.slice(0, 7));
@@ -76,7 +81,8 @@ export async function runNotifications(db: Db, pusher: Pusher, now = new Date(),
     const hit = days.includes(p.day) || (isLastDay && days.some((d) => d > p.day)); // dia 31 em mês de 30 dias → último dia
     if (!hit || p.hour < r.hour) continue;
     for (const uid of await recipients(db, r.coupleId, r.ownerId, r.shared)) {
-      const res = await pushOnce(
+      // Hora marcada pela própria pessoa: sai na hora, mesmo no silêncio.
+      const res = await pushNow(
         db,
         pusher,
         { userId: uid, kind: 'reminder', ref: `${r.id}:${today}`, msg: { title: r.title, body: r.message || 'Lembrete do Cofrinho a Dois.', url: '/lembretes', tag: `lembrete-${r.id}` } },
@@ -88,6 +94,7 @@ export async function runNotifications(db: Db, pusher: Pusher, now = new Date(),
 
   // Tarefas da casa que faltam hoje
   sent.push(...(await choreNotifications(db, pusher, now, log)));
+  sent.push(...(await morningNotifications(db, pusher, now, mail, log)));
 
   // 2) Contas perto do vencimento, no dia e atrasadas
   if (p.hour >= BILL_HOUR) {
@@ -205,13 +212,13 @@ export async function runNotifications(db: Db, pusher: Pusher, now = new Date(),
   return sent;
 }
 
-export function startNotificationScheduler(o: { db: Db; pusher: Pusher; log: any }) {
+export function startNotificationScheduler(o: { db: Db; pusher: Pusher; mail: MailDeps | null; log: any }) {
   let running = false;
   const tick = async () => {
     if (running) return;
     running = true;
     try {
-      await runNotifications(o.db, o.pusher, new Date(), (e) => o.log.error(e, 'falha ao enviar aviso'));
+      await runNotifications(o.db, o.pusher, new Date(), (e) => o.log.error(e, 'falha ao enviar aviso'), o.mail);
     } catch (e) {
       o.log.error(e, 'erro no agendador de avisos');
     } finally {
@@ -220,5 +227,21 @@ export function startNotificationScheduler(o: { db: Db; pusher: Pusher; log: any
   };
   const t = setInterval(tick, 5 * 60 * 1000);
   setTimeout(tick, 30 * 1000);
-  return () => clearInterval(t);
+  // Lembrete de compromisso é na hora certa: confere a cada minuto.
+  let busy = false;
+  const soon = setInterval(async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      await eventNotifications(o.db, o.pusher, new Date(), (e) => o.log.error(e, 'falha ao enviar lembrete'));
+    } catch (e) {
+      o.log.error(e, 'erro nos lembretes da agenda');
+    } finally {
+      busy = false;
+    }
+  }, 60 * 1000);
+  return () => {
+    clearInterval(t);
+    clearInterval(soon);
+  };
 }

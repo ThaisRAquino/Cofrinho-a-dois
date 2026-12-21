@@ -2,6 +2,7 @@ import { generateVAPIDKeys, sendNotification } from 'web-push';
 import { and, eq, ne } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { appSettings, notificationLog, pushSubscriptions, users } from '../db/schema';
+import { isQuiet } from '../notify/settings';
 import { sendOnce, layout, escapeHtml, type Mailer } from './email';
 
 export interface PushMessage {
@@ -13,6 +14,8 @@ export interface PushMessage {
   tag?: string;
   /** Por quantas horas ainda faz sentido entregar, se o celular estiver desligado (padrão: 24). */
   ttlHours?: number;
+  /** Aparece sem som nem vibração. */
+  silent?: boolean;
 }
 
 export interface PushSubscriptionData {
@@ -166,9 +169,10 @@ export function notifyPartner(
 ) {
   void (async () => {
     const others = await db
-      .select({ id: users.id })
+      .select()
       .from(users)
       .where(and(eq(users.coupleId, actor.coupleId), ne(users.id, actor.id)));
-    for (const o of others) await pushOnce(db, pusher, { userId: o.id, kind, ref, msg }, log);
+    // No horário de silêncio da outra pessoa, aparece sem tocar.
+    for (const o of others) await pushOnce(db, pusher, { userId: o.id, kind, ref, msg: isQuiet(o) ? { ...msg, silent: true } : msg }, log);
   })().catch(log ?? (() => {}));
 }

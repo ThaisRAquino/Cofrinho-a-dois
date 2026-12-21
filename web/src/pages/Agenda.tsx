@@ -1,11 +1,12 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { del, get, patch, post } from '../api';
 import { useMe } from '../hooks';
 import { Avatar } from '../components/Avatar';
 import { Loading, toast } from '../components/Layout';
-import { Cabecalho, Campo, diaMes, Erro, Escolha, Folha, Interruptor, mesAtual, pessoa, SeletorMes, somaMes, useAcao } from '../ui';
+import { brl, Cabecalho, Campo, diaMes, Erro, Escolha, Folha, Interruptor, mesAtual, pessoa, SeletorMes, somaMes, useAcao } from '../ui';
+import { Compras, FolhaValor, ListaItens, ResumoCompras, useCompras, type Compra } from './Compras';
 import {
   DIAS,
   diaSemana,
@@ -45,6 +46,7 @@ export interface Compromisso {
   repeat: Repete;
   weekdays: number[];
   until: string | null;
+  remind: number | null;
   done: Feito | null;
   version: number;
 }
@@ -71,16 +73,44 @@ function useAgenda(from: string, to: string) {
   return useQuery({ queryKey: ['agenda', from, to], queryFn: () => get<{ items: Compromisso[] }>(`/api/agenda?from=${from}&to=${to}`) });
 }
 
+/** Conta ou assinatura de Finanças, mostrada no dia dela. */
+interface ItemFinanceiro {
+  kind: 'conta' | 'assinatura';
+  id: string;
+  month: string;
+  date: string;
+  name: string;
+  amountCents: number;
+  status: 'paga' | 'atrasada' | 'vence_hoje' | 'a_vencer' | null;
+  ownerId: string;
+  shared: boolean;
+}
+/** A chave começa com "dashboard" para atualizar junto com tudo que mexe em dinheiro. */
+function useFinanceiro(from: string, to: string) {
+  return useQuery({ queryKey: ['dashboard', 'agenda', from, to], queryFn: () => get<{ items: ItemFinanceiro[] }>(`/api/agenda/finance?from=${from}&to=${to}`) });
+}
+const donoDe = (f: ItemFinanceiro) => (f.shared ? null : f.ownerId);
+
 type Filtro = 'todos' | 'meus' | 'parceiro' | 'nossos';
 type Mostra = (id: string | null) => boolean;
 type Aberto = { tipo: 'novo'; data: string } | { tipo: 'compromisso'; c: Compromisso } | { tipo: 'tarefa'; t: Tarefa } | null;
+
+const ABAS = [
+  ['hoje', 'Hoje'],
+  ['semana', 'Semana'],
+  ['mes', 'Mês'],
+  ['tarefas', 'Tarefas'],
+  ['compras', 'Compras'],
+] as const;
 
 /* ---------- Página ---------- */
 
 export function Agenda() {
   const me = useMe().data!;
   const hoje = useHoje();
-  const [aba, setAba] = useState<'hoje' | 'semana' | 'mes' | 'tarefas'>('hoje');
+  const [params, setParams] = useSearchParams();
+  const aba = ABAS.find(([k]) => k === params.get('aba'))?.[0] ?? 'hoje';
+  const setAba = (k: string) => setParams(k === 'hoje' ? {} : { aba: k }, { replace: true });
   const [filtro, setFiltro] = useState<Filtro>('todos');
   const [aberto, setAberto] = useState<Aberto>(null);
   const [novoTipo, setNovoTipo] = useState<'compromisso' | 'tarefa'>('compromisso');
@@ -112,26 +142,19 @@ export function Agenda() {
         titulo="Agenda"
         sub="Compromissos e tarefas de vocês"
         acao={
-          <button type="button" className="botao pequeno" onClick={() => criar(aba === 'tarefas' ? 'tarefa' : 'compromisso')}>
+          aba !== 'compras' && <button type="button" className="botao pequeno" onClick={() => criar(aba === 'tarefas' ? 'tarefa' : 'compromisso')}>
             + Novo
           </button>
         }
       />
       <div className="abas" role="tablist">
-        {(
-          [
-            ['hoje', 'Hoje'],
-            ['semana', 'Semana'],
-            ['mes', 'Mês'],
-            ['tarefas', 'Tarefas'],
-          ] as const
-        ).map(([k, t]) => (
+        {ABAS.map(([k, t]) => (
           <button key={k} type="button" role="tab" aria-selected={aba === k} onClick={() => setAba(k)}>
             {t}
           </button>
         ))}
       </div>
-      {me.partner && (
+      {me.partner && aba !== 'compras' && (
         <div className="filtro-quem">
           <Escolha
             label="Mostrar de quem"
@@ -149,9 +172,10 @@ export function Agenda() {
       {aba === 'hoje' && <Hoje hoje={hoje} mostra={mostra} onAbrir={abrir} onCriarTarefa={() => criar('tarefa')} />}
       {aba === 'semana' && <Semana hoje={hoje} mostra={mostra} onAbrir={abrir} />}
       {aba === 'mes' && <Mes hoje={hoje} mostra={mostra} onAbrir={abrir} onCriar={(d) => criar('compromisso', d)} />}
+      {aba === 'compras' && <Compras />}
       {aba === 'tarefas' && <ListaTarefas mostra={mostra} onEditar={(t) => setAberto({ tipo: 'tarefa', t })} />}
 
-      {aberto?.tipo === 'novo' && novoTipo === 'compromisso' && <FormCompromisso c={null} data={aberto.data} topo={escolheTipo} onClose={fechar} />}
+      {aberto?.tipo === 'novo' && novoTipo === 'compromisso' && <FormCompromisso c={null} data={aberto.data} topo={escolheTipo} onClose={fechar} onCriado={(c) => c.category === 'compras' && abrir(c)} />}
       {aberto?.tipo === 'novo' && novoTipo === 'tarefa' && <FormTarefa t={null} topo={escolheTipo} onClose={fechar} />}
       {aberto?.tipo === 'compromisso' && <FormCompromisso c={aberto.c} data={aberto.c.date} onClose={fechar} />}
       {aberto?.tipo === 'tarefa' && <FormTarefa t={aberto.t} onClose={fechar} />}
@@ -166,6 +190,7 @@ const Falhou = () => <Erro msg="Não consegui carregar. Confira sua internet." /
 function Hoje({ hoje, mostra, onAbrir, onCriarTarefa }: { hoje: string; mostra: Mostra; onAbrir: (c: Compromisso) => void; onCriarTarefa: () => void }) {
   const q = useAgenda(hoje, hoje);
   const itens = q.data?.items.filter((c) => mostra(c.forId)) ?? [];
+  const financeiro = useFinanceiro(hoje, hoje).data?.items.filter((f) => mostra(donoDe(f))) ?? [];
   return (
     <>
       <section className="cartao" aria-labelledby="t-hoje">
@@ -179,6 +204,15 @@ function Hoje({ hoje, mostra, onAbrir, onCriarTarefa }: { hoje: string; mostra: 
         {q.data && itens.length === 0 && <p style={{ margin: 0 }}>Nenhum compromisso hoje.</p>}
         <Compromissos itens={itens} onAbrir={onAbrir} />
       </section>
+      {financeiro.length > 0 && (
+        <section className="cartao" aria-labelledby="t-contas-hoje">
+          <div className="titulo-cartao">
+            <h2 id="t-contas-hoje">💰 Contas de hoje</h2>
+          </div>
+          <Financeiro itens={financeiro} />
+        </section>
+      )}
+      <ResumoCompras />
       <TarefasDoDia hoje={hoje} mostra={mostra} onCriar={onCriarTarefa} />
     </>
   );
@@ -192,6 +226,7 @@ function Semana({ hoje, mostra, onAbrir }: { hoje: string; mostra: Mostra; onAbr
   const domingo = somaDias(segunda, 6);
   const tarefas = useSemana(segunda);
   const agenda = useAgenda(segunda, domingo);
+  const financeiro = useFinanceiro(segunda, domingo).data?.items ?? [];
   return (
     <>
       <div className="seletor-mes">
@@ -214,17 +249,18 @@ function Semana({ hoje, mostra, onAbrir }: { hoje: string; mostra: Mostra; onAbr
       {(tarefas.isLoading || agenda.isLoading) && <Loading />}
       {tarefas.data &&
         agenda.data &&
-        tarefas.data.days.map((d) => <CartaoDia key={d.date} dia={d} compromissos={agenda.data.items.filter((c) => c.date === d.date)} hoje={hoje} mostra={mostra} onAbrir={onAbrir} />)}
+        tarefas.data.days.map((d) => <CartaoDia key={d.date} dia={d} compromissos={agenda.data.items.filter((c) => c.date === d.date)} financeiro={financeiro.filter((f) => f.date === d.date)} hoje={hoje} mostra={mostra} onAbrir={onAbrir} />)}
     </>
   );
 }
 
 /** Um dia com os compromissos, as tarefas daquele dia e, recolhidas, as de todo dia. */
-function CartaoDia({ dia, compromissos, hoje, mostra, onAbrir, acao }: { dia: Dia; compromissos: Compromisso[]; hoje: string; mostra: Mostra; onAbrir: (c: Compromisso) => void; acao?: ReactNode }) {
+function CartaoDia({ dia, compromissos, financeiro, hoje, mostra, onAbrir, acao }: { dia: Dia; compromissos: Compromisso[]; financeiro: ItemFinanceiro[]; hoje: string; mostra: Mostra; onAbrir: (c: Compromisso) => void; acao?: ReactNode }) {
   const me = useMe().data!;
   const lista = useTarefas();
   const d = dia.date;
   const eventos = compromissos.filter((c) => mostra(c.forId));
+  const contas = financeiro.filter((f) => mostra(donoDe(f)));
   const itens = ordena(me, dia.items.filter((i) => mostra(i.assigneeId)));
   const daSemana = itens.filter((i) => i.kind === 'semanal');
   const diarias = itens.filter((i) => i.kind === 'diaria');
@@ -237,8 +273,9 @@ function CartaoDia({ dia, compromissos, hoje, mostra, onAbrir, acao }: { dia: Di
         </h2>
         {acao}
       </div>
-      {eventos.length + itens.length === 0 && <p className="nada">Dia livre</p>}
+      {eventos.length + contas.length + itens.length === 0 && <p className="nada">Dia livre</p>}
       <Compromissos itens={eventos} onAbrir={onAbrir} />
+      <Financeiro itens={contas} />
       {daSemana.length > 0 && <ul className="afazeres">{daSemana.map(linha)}</ul>}
       {diarias.length > 0 && (
         <details>
@@ -262,9 +299,10 @@ function Mes({ hoje, mostra, onAbrir, onCriar }: { hoje: string; mostra: Mostra;
   const q = useAgenda(inicio, fim);
   const tarefas = useSemana(segundaDe(dia));
   const itens = q.data?.items.filter((c) => mostra(c.forId)) ?? [];
+  const financeiro = useFinanceiro(inicio, fim).data?.items.filter((f) => mostra(donoDe(f))) ?? [];
   const dias: string[] = [];
   for (let d = inicio; d <= fim; d = somaDias(d, 1)) dias.push(d);
-  const cats = Object.keys(CATEGORIAS).filter((k) => itens.some((c) => c.category === k));
+  const cats = Object.keys(CATEGORIAS).filter((k) => itens.some((c) => c.category === k) || (k === 'financeiro' && financeiro.length > 0));
   const doDia = tarefas.data?.days.find((d) => d.date === dia);
 
   return (
@@ -285,7 +323,8 @@ function Mes({ hoje, mostra, onAbrir, onCriar }: { hoje: string; mostra: Mostra;
           ))}
           {dias.map((d) => {
             const doMesmoDia = itens.filter((c) => c.date === d);
-            const cores = [...new Set(doMesmoDia.map((c) => c.category))].slice(0, 4);
+            const contas = financeiro.filter((f) => f.date === d).length;
+            const cores = [...new Set([...doMesmoDia.map((c) => c.category), ...(contas ? ['financeiro'] : [])])].slice(0, 4);
             return (
               <button
                 key={d}
@@ -293,7 +332,7 @@ function Mes({ hoje, mostra, onAbrir, onCriar }: { hoje: string; mostra: Mostra;
                 className={`${d.slice(0, 7) === mes ? '' : 'fora'} ${d === hoje ? 'hoje' : ''}`}
                 aria-pressed={d === dia}
                 aria-current={d === hoje ? 'date' : undefined}
-                aria-label={`${diaMes(d)}${doMesmoDia.length ? `, ${doMesmoDia.length} ${doMesmoDia.length === 1 ? 'compromisso' : 'compromissos'}` : ''}`}
+                aria-label={`${diaMes(d)}${doMesmoDia.length ? `, ${doMesmoDia.length} ${doMesmoDia.length === 1 ? 'compromisso' : 'compromissos'}` : ''}${contas ? `, ${contas} ${contas === 1 ? 'conta' : 'contas'}` : ''}`}
                 onClick={() => setDia(d)}
               >
                 {Number(d.slice(8))}
@@ -322,6 +361,7 @@ function Mes({ hoje, mostra, onAbrir, onCriar }: { hoje: string; mostra: Mostra;
         <CartaoDia
           dia={doDia}
           compromissos={itens.filter((c) => c.date === dia)}
+          financeiro={financeiro.filter((f) => f.date === dia)}
           hoje={hoje}
           mostra={mostra}
           onAbrir={onAbrir}
@@ -333,6 +373,32 @@ function Mes({ hoje, mostra, onAbrir, onCriar }: { hoje: string; mostra: Mostra;
         />
       )}
     </>
+  );
+}
+
+/* ---------- Contas e assinaturas ---------- */
+
+function Financeiro({ itens }: { itens: ItemFinanceiro[] }) {
+  if (itens.length === 0) return null;
+  return (
+    <ul className="afazeres">
+      {itens.map((f) => (
+        <li key={f.kind + f.id + f.month} className="compromisso" style={corDe('financeiro')}>
+          <Link to={f.kind === 'conta' ? `/contas?mes=${f.month}&conta=${f.id}` : `/assinaturas?mes=${f.month}&assinatura=${f.id}`} className="abrir" style={{ textDecoration: 'none' }}>
+            <span className="cat" aria-hidden>
+              {f.kind === 'conta' ? '🧾' : '🔁'}
+            </span>
+            <span className="meio">
+              <span className="nome-tarefa">{f.name}</span>
+              <small className={f.status === 'paga' ? 'verde' : f.status === 'atrasada' ? 'vermelho' : ''}>
+                {f.kind === 'assinatura' ? 'Assinatura' : f.status === 'paga' ? '✓ Paga' : f.status === 'atrasada' ? 'Atrasada' : f.status === 'vence_hoje' ? 'Vence hoje' : 'A pagar'}
+              </small>
+            </span>
+            <b>{brl(f.amountCents)}</b>
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -352,6 +418,8 @@ function Compromissos({ itens, onAbrir }: { itens: Compromisso[]; onAbrir?: (c: 
 function LinhaCompromisso({ c, onAbrir }: { c: Compromisso; onAbrir?: (c: Compromisso) => void }) {
   const me = useMe().data!;
   const { busy, run } = useAcao();
+  const [compra, setCompra] = useState<Compra | null>(null);
+  const compras = useCompras(c.category === 'compras').data?.items.filter((i) => i.eventId === c.id && i.eventDate === c.date && !i.bought).length ?? 0;
   const autor = c.done && pessoa(me, c.done.by);
   const quem = c.forId ? (c.forId === me.user.id ? 'Você' : pessoa(me, c.forId)?.displayName) : 'Vocês dois';
   const quando = c.startTime ? `${horaCurta(c.startTime)}${c.endTime ? ` às ${horaCurta(c.endTime)}` : ''}` : 'Dia todo';
@@ -362,8 +430,15 @@ function LinhaCompromisso({ c, onAbrir }: { c: Compromisso; onAbrir?: (c: Compro
       if (confirm(`Desmarcar "${c.title}"?`)) await run(() => del(`/api/agenda/${c.id}/done?day=${c.date}`), { ok: 'Desmarcado.', keys: KEYS });
       return;
     }
+    if (c.category === 'compras') {
+      // Concluir uma compra também guarda o que foi comprado e oferece lançar o valor.
+      const r = await run(() => post<{ already: boolean; done: Feito; trip: Compra }>('/api/shopping/finish', { eventId: c.id, day: c.date }), { keys: [...KEYS, ['shopping']] });
+      if (r?.already) toast(`Já estava concluído por ${nome(me, r.done.by)}.`);
+      if (r && !r.trip.launched && !r.trip.dismissed) setCompra(r.trip);
+      return;
+    }
     const r = await run(() => post<{ already: boolean; done: Feito }>(`/api/agenda/${c.id}/done`, { day: c.date }), { keys: KEYS });
-    if (r) toast(r.already ? `Já estava concluído por ${nome(me, r.done.by)}.` : 'Concluído! 🎉');
+    if (r?.already) toast(`Já estava concluído por ${nome(me, r.done.by)}.`);
   }
 
   const conteudo = (
@@ -379,7 +454,7 @@ function LinhaCompromisso({ c, onAbrir }: { c: Compromisso; onAbrir?: (c: Compro
           <span className="hora">{quando}</span>
           {c.done
             ? ` · Feito por ${nome(me, c.done.by)} ${quandoFez(c.done, c.date)}`
-            : [me.partner && quem, c.place].filter(Boolean).map((t) => ` · ${t}`)}
+            : [me.partner && quem, c.place, compras > 0 && `falta comprar ${compras}`].filter(Boolean).map((t) => ` · ${t}`)}
         </small>
       </span>
     </>
@@ -407,6 +482,7 @@ function LinhaCompromisso({ c, onAbrir }: { c: Compromisso; onAbrir?: (c: Compro
         </Link>
       )}
       {autor ? <Avatar person={autor} size={34} /> : <Responsavel me={me} id={c.forId} />}
+      {compra && <FolhaValor compra={compra} onClose={() => setCompra(null)} />}
     </li>
   );
 }
@@ -420,7 +496,7 @@ const REPETE: [Repete, string][] = [
   ['dias', 'Dias escolhidos'],
 ];
 
-function FormCompromisso({ c, data, topo, onClose }: { c: Compromisso | null; data: string; topo?: ReactNode; onClose: () => void }) {
+function FormCompromisso({ c, data, topo, onClose, onCriado }: { c: Compromisso | null; data: string; topo?: ReactNode; onClose: () => void; onCriado?: (c: Compromisso) => void }) {
   const me = useMe().data!;
   const { busy, erro, setErro, run } = useAcao();
   const [titulo, setTitulo] = useState(c?.title ?? '');
@@ -433,6 +509,7 @@ function FormCompromisso({ c, data, topo, onClose }: { c: Compromisso | null; da
   const [obs, setObs] = useState(c?.notes ?? '');
   const [repete, setRepete] = useState<Repete>(c?.repeat ?? 'nao');
   const [dias, setDias] = useState<number[]>(c?.weekdays ?? []);
+  const [lembrete, setLembrete] = useState(String(c ? (c.remind ?? 'nao') : 60));
   const [ate, setAte] = useState(c?.until ?? '');
   const [soEu, setSoEu] = useState(c?.private ?? false);
   /** Em compromisso que se repete: o que a pessoa quer fazer, antes de escolher se é só este dia. */
@@ -455,12 +532,14 @@ function FormCompromisso({ c, data, topo, onClose }: { c: Compromisso | null; da
       repeat: repete,
       weekdays: repete === 'dias' ? dias : [],
       until: repete !== 'nao' && ate ? ate : null,
+      remind: lembrete === 'nao' ? null : Number(lembrete),
     };
     const ok = c
       ? await run(() => patch(`/api/agenda/${c.id}`, { ...body, day: c.date, scope, version: c.version }), { ok: 'Compromisso salvo.', keys: KEYS })
-      : await run(() => post('/api/agenda', body), { ok: 'Compromisso criado.', keys: KEYS });
-    if (ok) onClose();
-    else setPergunta(null);
+      : await run(() => post<Compromisso>('/api/agenda', body), { ok: 'Compromisso criado.', keys: KEYS });
+    if (!ok) return setPergunta(null);
+    onClose();
+    if (!c) onCriado?.(ok as Compromisso);
   }
 
   async function apagar(scope: 'dia' | 'proximos') {
@@ -508,6 +587,14 @@ function FormCompromisso({ c, data, topo, onClose }: { c: Compromisso | null; da
   return (
     <Folha titulo={c ? 'Editar compromisso' : 'Novo compromisso'} onClose={onClose}>
       {topo}
+      {c && c.category === 'compras' && !c.done && (
+        <section style={{ marginBottom: 18 }}>
+          <h3 className="grupo-titulo" style={{ margin: '0 0 6px' }}>
+            🛒 O que comprar
+          </h3>
+          <ListaItens eventId={c.id} day={c.date} />
+        </section>
+      )}
       <form onSubmit={salvar} noValidate>
         <Campo id="titulo" label="Compromisso">
           <input id="titulo" type="text" maxLength={80} value={titulo} placeholder="Ex.: Consulta, mercado, cinema" onChange={(e) => setTitulo(e.target.value)} />
@@ -515,6 +602,7 @@ function FormCompromisso({ c, data, topo, onClose }: { c: Compromisso | null; da
         <div className="campo">
           <span className="rotulo">Categoria</span>
           <Escolha label="Categoria" value={cat} onChange={setCat} options={Object.entries(CATEGORIAS).map(([k, [icone, n]]) => [k, `${icone} ${n}`])} />
+          {!c && cat === 'compras' && <span className="dica">Depois de salvar, a lista do que comprar abre aqui.</span>}
         </div>
         <Campo id="dia" label="Dia">
           <input id="dia" type="date" value={dia} onChange={(e) => setDia(e.target.value)} />
@@ -550,6 +638,29 @@ function FormCompromisso({ c, data, topo, onClose }: { c: Compromisso | null; da
             🔒 Só eu vejo
           </Interruptor>
         )}
+        <div className="campo">
+          <span className="rotulo">🔔 Lembrete no celular</span>
+          <Escolha
+            label="Lembrete"
+            value={!ini && lembrete === '15' ? '60' : lembrete}
+            onChange={setLembrete}
+            options={
+              ini
+                ? [
+                    ['1440', '1 dia antes'],
+                    ['60', '1 hora antes'],
+                    ['15', '15 min antes'],
+                    ['nao', 'Sem lembrete'],
+                  ]
+                : [
+                    ['1440', 'Na véspera, 9h'],
+                    ['60', 'No dia, 9h'],
+                    ['nao', 'Sem lembrete'],
+                  ]
+            }
+          />
+          {me.partner && lembrete !== 'nao' && <span className="dica">{quem === 'nos' ? 'Chega para os dois.' : `Chega só para ${meu ? 'você' : me.partner.displayName}.`}</span>}
+        </div>
         <div className="campo">
           <span className="rotulo">Repetir</span>
           <Escolha label="Repetir" value={repete} onChange={setRepete} options={REPETE} />
@@ -604,7 +715,7 @@ function FormCompromisso({ c, data, topo, onClose }: { c: Compromisso | null; da
 /* ---------- No Início ---------- */
 
 /** De hoje até 30 dias à frente; o Início usa para o quadro de hoje e para o próximo compromisso. */
-const useProximos = (hoje: string) => useAgenda(hoje, somaDias(hoje, 30));
+export const useProximos = (hoje: string) => useAgenda(hoje, somaDias(hoje, 30));
 
 export function CompromissosDeHoje() {
   const hoje = useHoje();

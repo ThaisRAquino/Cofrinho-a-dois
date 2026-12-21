@@ -1,3 +1,4 @@
+import { FolhaAvisos } from './Avisos';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Cropper, { type Area } from 'react-easy-crop';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -8,6 +9,7 @@ import { useMe } from '../hooks';
 import { aplicarTema, type Tema } from '../theme';
 import { biometricAvailable, forgetBiometricOnThisDevice, registerBiometric } from '../biometric';
 import { currentSubscription, disablePush, enablePush, isInstalled, isIos, pushSupported } from '../push';
+import { useBoneco } from '../chibi/Chibi';
 import { Avatar } from '../components/Avatar';
 import { InstallApp } from '../components/InstallApp';
 import { InviteCard } from '../components/InviteCard';
@@ -412,6 +414,7 @@ function Biometric() {
 
 /** Liga/desliga as notificações NESTE aparelho (cada celular liga o seu). */
 function Notifications() {
+  const [escolher, setEscolher] = useState(false);
   const [state, setState] = useState<'carregando' | 'ligado' | 'desligado' | 'bloqueado' | 'sem-suporte' | 'ios-instalar'>('carregando');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -470,8 +473,12 @@ function Notifications() {
     <section className="cartao" aria-labelledby="notif">
       <h2 id="notif">Notificações</h2>
       <p style={{ marginTop: 0 }}>
-        Avisos de contas perto do vencimento e de segurança chegam direto no celular. Avisos de segurança também vão por e-mail.
+        Avisos de tarefas, compromissos, contas e segurança chegam direto no celular. Avisos de segurança também vão por e-mail.
       </p>
+      <button type="button" className="botao secundario" style={{ marginBottom: 12 }} onClick={() => setEscolher(true)}>
+        Escolher avisos e horários
+      </button>
+      {escolher && <FolhaAvisos onClose={() => setEscolher(false)} />}
       {msg && <div className="alerta info">{msg}</div>}
       {state === 'ligado' && (
         <>
@@ -510,6 +517,7 @@ export function Profile() {
   const me = useMe().data!;
   const qc = useQueryClient();
   const nav = useNavigate();
+  const temChibi = !!useBoneco(me.user.id);
   const [editingPhoto, setEditingPhoto] = useState(false);
   const [name, setName] = useState(me.user.displayName);
   const [color, setColor] = useState(me.user.color);
@@ -561,7 +569,10 @@ export function Profile() {
 
       <section className="cartao" style={{ textAlign: 'center' }}>
         <Avatar person={{ ...me.user, displayName: name, color }} size={112} />
-        <div className="linha-botoes" style={{ marginTop: 12 }}>
+        <Link className="botao" to="/perfil/chibizinho" style={{ marginTop: 12 }}>
+          🧸 {temChibi ? 'Vestir e ver a lojinha' : 'Meu chibizinho'}
+        </Link>
+        <div className="linha-botoes" style={{ marginTop: 12 }} hidden={temChibi}>
           <button className="botao secundario" onClick={() => setEditingPhoto(true)}>
             {me.user.avatarUrl ? 'Trocar foto' : 'Colocar foto'}
           </button>
@@ -579,7 +590,7 @@ export function Profile() {
           )}
         </div>
         <p className="quando" style={{ marginBottom: 0 }}>
-          Sua foto só aparece para vocês dois.
+          {temChibi ? 'Seu chibizinho só aparece para vocês dois.' : 'Sua foto só aparece para vocês dois.'}
         </p>
       </section>
 

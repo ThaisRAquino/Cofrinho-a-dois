@@ -3,10 +3,12 @@ import { z } from 'zod';
 import { and, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm';
 import { attachments, cards, expenses, purchases } from '../db/schema';
 import type { Db } from '../db/client';
+import { claimTrip } from './shopping';
 import { chargesBetween, visibleSubscriptions } from './subscriptions';
 import { requireUser, type SessionUser } from '../auth/sessions';
 import { actorOf } from '../auth/apiKeys';
 import { badRequest, conflict, notFound } from '../errors';
+import { reagir } from '../lib/moedas';
 import { logActivity } from '../lib/activity';
 import { assertOwner, assertVisible, canSee, CATEGORIAS, FORMAS_PAGAMENTO, onlyFor } from '../lib/items';
 import { purchaseMonthFor } from '../lib/finance';
@@ -29,6 +31,8 @@ const expenseInput = z.object({
   notes: z.string().trim().max(300).nullable().optional(),
   /** Assistente: de quem é o gasto ("eu", "parceiro" ou "casal"). No crédito, segue o cartão. */
   owner: z.enum(['eu', 'parceiro', 'casal']).optional(),
+  /** Compra concluída na lista de compras: cada uma vira um gasto só. */
+  tripId: z.uuid().optional(),
 });
 
 /** Gastos que a pessoa vê, num intervalo de datas. */
@@ -144,52 +148,56 @@ export async function expenseRoutes(app: FastifyInstance) {
     const user = requireUser(req);
     const b = expenseInput.parse(req.body);
     const date = b.date ?? spToday();
-    let purchaseId: string | null = null;
+    let purchase: typeof purchases.$inferInsert | null = null;
     let shared = b.shared;
     if (b.paymentMethod === 'credito') {
       if (!b.cardId) throw badRequest('Escolha o cartão de crédito.');
       const [c] = await db.select().from(cards).where(eq(cards.id, b.cardId));
       const card = assertVisible(c, user, 'Cartão') as typeof cards.$inferSelect;
       if (card.archivedAt) throw badRequest('Esse cartão está arquivado.');
-      const [p] = await db
-        .insert(purchases)
-        .values({
-          coupleId: user.coupleId,
-          cardId: card.id,
-          ownerId: user.id,
-          description: b.description,
-          totalCents: b.amountCents,
-          installments: b.installments,
-          firstMonth: purchaseMonthFor(date, card),
-          category: b.category,
-          purchaseDate: date,
-        })
-        .returning();
-      purchaseId = p.id;
+      purchase = {
+        coupleId: user.coupleId,
+        cardId: card.id,
+        ownerId: user.id,
+        description: b.description,
+        totalCents: b.amountCents,
+        installments: b.installments,
+        firstMonth: purchaseMonthFor(date, card),
+        category: b.category,
+        purchaseDate: date,
+      };
       shared = card.shared; // no crédito, quem vê o cartão vê o gasto
     } else if (b.installments > 1) {
       throw badRequest('Parcelas só no cartão de crédito.');
     }
     let ownerId = user.id;
     if (b.owner && b.paymentMethod !== 'credito') ({ ownerId, shared } = await resolveOwner(db, user, b.owner, shared));
-    const [e] = await db
-      .insert(expenses)
-      .values({
-        coupleId: user.coupleId,
-        ownerId,
-        actorKind: req.apiKeyId ? 'assistant' : 'user',
-        description: b.description,
-        amountCents: b.amountCents,
-        date,
-        category: b.category,
-        paymentMethod: b.paymentMethod,
-        purchaseId,
-        shared,
-        notes: b.notes ?? null,
-      })
-      .returning();
+    // Tudo junto: se a compra já tiver sido lançada pelo outro celular, nada fica gravado.
+    const { e, purchaseId } = await db.transaction(async (tx) => {
+      const purchaseId = purchase ? (await tx.insert(purchases).values(purchase).returning())[0].id : null;
+      const [e] = await tx
+        .insert(expenses)
+        .values({
+          coupleId: user.coupleId,
+          ownerId,
+          actorKind: req.apiKeyId ? 'assistant' : 'user',
+          description: b.description,
+          amountCents: b.amountCents,
+          date,
+          category: b.category,
+          paymentMethod: b.paymentMethod,
+          purchaseId,
+          shared,
+          notes: b.notes ?? null,
+        })
+        .returning();
+      if (b.tripId) await claimTrip(tx, user, b.tripId, e.id);
+      return { e, purchaseId };
+    });
     await logActivity(db, user.coupleId, actorOf(req), 'expense.created', 'expense', e.id, { name: e.description, amountCents: e.amountCents }, onlyFor(e));
     changed(user);
+    if (e.shared) reagir(hub, user, 'anotar');
+    if (b.tripId) hub.publish(user.coupleId, { type: 'shopping.changed', by: user.id });
     return reply.code(201).send({ id: e.id, purchaseId });
   });
 

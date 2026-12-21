@@ -31,14 +31,17 @@ import { attachmentRoutes, registerAttachmentKind } from './routes/attachments';
 import { reminderRoutes } from './routes/reminders';
 import { choreRoutes } from './routes/chores';
 import { agendaRoutes } from './routes/agenda';
+import { shoppingRoutes } from './routes/shopping';
 import { goalRoutes } from './routes/goals';
 import { cardRoutes } from './routes/cards';
 import { expenseRoutes, expenseVisible } from './routes/expenses';
 import { incomeRoutes } from './routes/incomes';
 import { subscriptionRoutes } from './routes/subscriptions';
 import { dashboardRoutes } from './routes/dashboard';
+import { chibiRoutes } from './routes/chibi';
 import { checkRoutes } from './routes/check';
 import { assistantRoutes } from './routes/assistant';
+import { notifySettingsRoutes } from './notify/settings';
 import { memoryPusher, type Pusher } from './lib/push';
 
 export interface AppDeps {
@@ -262,6 +265,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(reminderRoutes);
   await app.register(choreRoutes);
   await app.register(agendaRoutes);
+  await app.register(shoppingRoutes);
+  await app.register(notifySettingsRoutes);
   registerAttachmentKind('expense', (db, user, id) => expenseVisible(db, user, id));
   await app.register(goalRoutes);
   await app.register(cardRoutes);
@@ -269,6 +274,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(incomeRoutes);
   await app.register(subscriptionRoutes);
   await app.register(dashboardRoutes);
+  await app.register(chibiRoutes);
   await app.register(checkRoutes);
   await app.register(assistantRoutes);
 

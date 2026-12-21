@@ -2,14 +2,17 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { and, between, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { eventDays, events, users } from '../db/schema';
+import { eventDays, events, shoppingItems, shoppingTrips, users } from '../db/schema';
 import { requireUser, type SessionUser } from '../auth/sessions';
 import { actorOf } from '../auth/apiKeys';
 import { badRequest, conflict, forbidden, notFound } from '../errors';
 import { patchOf } from '../lib/items';
 import { logActivity } from '../lib/activity';
-import { DATE_RE, addDays, dayDiff, dueDateIn, spToday } from '../lib/time';
+import { desfazerMoedas, ganharMoedas, moverMoedas, reagir } from '../lib/moedas';
+import { DATE_RE, addDays, addMonths, dayDiff, dueDateIn, spToday } from '../lib/time';
+import { peekMonths, statusOf, visibleBills } from './bills';
 import { weekdayOf } from './chores';
+import { chargesBetween, visibleSubscriptions } from './subscriptions';
 
 export const CATEGORIAS_AGENDA = ['casa', 'compras', 'saude', 'pet', 'trabalho', 'lazer', 'financeiro', 'outro'] as const;
 
@@ -41,6 +44,7 @@ const base = z.object({
     .transform((d) => [...new Set(d)].sort((a, b) => a - b))
     .default([]),
   until: date.nullable().default(null),
+  remind: z.union([z.literal(15), z.literal(60), z.literal(1440)], { error: 'Lembrete: 15 minutos, 1 hora ou 1 dia antes.' }).nullable().default(60),
 });
 
 type Event = typeof events.$inferSelect;
@@ -103,6 +107,7 @@ function view(e: Event, d: string, m?: typeof eventDays.$inferSelect) {
     repeat: e.repeat,
     weekdays: e.weekdays ? e.weekdays.split(',').map(Number) : [],
     until: e.until,
+    remind: e.remind,
     done: m?.doneBy && m.doneAt ? { by: m.doneBy, at: m.doneAt } : null,
     version: e.version,
   };
@@ -127,35 +132,88 @@ function normalize(b: z.output<typeof base>, user: SessionUser) {
 
 const scope = z.enum(['dia', 'proximos']).default('proximos');
 
+/** Compromisso que a pessoa pode ver (o que é "só eu vejo" não existe para o outro). */
+export async function loadEvent(db: Db, user: SessionUser, id: string) {
+  if (!z.uuid().safeParse(id).success) throw notFound('Compromisso não encontrado.');
+  const [e] = await db.select().from(events).where(and(eq(events.id, id), eq(events.coupleId, user.coupleId), isNull(events.deletedAt)));
+  if (!e || (e.private && e.ownerId !== user.id)) throw notFound('Compromisso não encontrado.');
+  return e;
+}
+
+/** O registro daquele dia, se houver; recusa um dia em que o compromisso não cai. */
+export async function eventDay(db: Db, e: Event, d: string) {
+  const [m] = await db.select().from(eventDays).where(and(eq(eventDays.eventId, e.id), eq(eventDays.date, d)));
+  if (!occursOn(e, d) || m?.skipped) throw conflict('stale', 'Esse compromisso mudou de dia. Atualize a tela.');
+  return m;
+}
+
+/** Marca como feito. Se já estava, devolve quem fez primeiro. */
+export async function markDone(db: Db, user: SessionUser, e: Event, day: string) {
+  const m = await eventDay(db, e, day);
+  if (m?.doneBy) return { done: { by: m.doneBy, at: m.doneAt }, already: true };
+  const [d] = await db.insert(eventDays).values({ eventId: e.id, date: day, doneBy: user.id, doneAt: new Date() }).onConflictDoNothing().returning();
+  if (d) return { done: { by: d.doneBy, at: d.doneAt }, already: false, moedas: await ganharMoedas(db, user, 'coinEvent', `compromisso:${e.id}:${day}`) };
+  const now = await eventDay(db, e, day);
+  return { done: { by: now!.doneBy, at: now!.doneAt }, already: true };
+}
+
+/** Lista e compra concluída acompanham o dia quando o compromisso muda. */
+async function moveShopping(tx: Pick<Db, 'update'>, from: { id: string; day: string; after?: boolean }, to: { id: string; day?: string }) {
+  for (const t of [shoppingItems, shoppingTrips]) {
+    await tx
+      .update(t)
+      .set({ eventId: to.id, ...(to.day && { eventDate: to.day }) })
+      .where(and(eq(t.eventId, from.id), from.after ? gte(t.eventDate, from.day) : eq(t.eventDate, from.day)));
+  }
+}
+
 export async function agendaRoutes(app: FastifyInstance) {
   const { db, hub } = app.deps;
   const changed = (u: SessionUser) => hub.publish(u.coupleId, { type: 'agenda.changed', by: u.id });
   const log = (req: Parameters<typeof actorOf>[0], u: SessionUser, action: string, e: Event) =>
     logActivity(db, u.coupleId, actorOf(req), action, 'event', e.id, { name: e.title }, e.private ? e.ownerId : null);
 
-  async function load(user: SessionUser, id: string) {
-    if (!z.uuid().safeParse(id).success) throw notFound('Compromisso não encontrado.');
-    const [e] = await db.select().from(events).where(and(eq(events.id, id), eq(events.coupleId, user.coupleId), isNull(events.deletedAt)));
-    if (!e || (e.private && e.ownerId !== user.id)) throw notFound('Compromisso não encontrado.');
-    return e;
-  }
-  async function dayOf(e: Event, d: string) {
-    const [m] = await db.select().from(eventDays).where(and(eq(eventDays.eventId, e.id), eq(eventDays.date, d)));
-    if (!occursOn(e, d) || m?.skipped) throw conflict('stale', 'Esse compromisso mudou de dia. Atualize a tela.');
-    return m;
-  }
+  const load = (user: SessionUser, id: string) => loadEvent(db, user, id);
+  const dayOf = (e: Event, d: string) => eventDay(db, e, d);
   async function checkFor(user: SessionUser, id: string | null) {
     if (!id || id === user.id) return;
     const [p] = await db.select({ id: users.id }).from(users).where(and(eq(users.id, id), eq(users.coupleId, user.coupleId)));
     if (!p) throw badRequest('Escolha de quem é o compromisso.');
   }
 
-  app.get('/api/agenda', async (req) => {
-    const user = requireUser(req);
-    const q = z.object({ from: date, to: date }).parse(req.query);
+  const period = (query: unknown) => {
+    const q = z.object({ from: date, to: date }).parse(query);
     const size = dayDiff(q.from, q.to);
     if (size < 0 || size > 61) throw badRequest('Período inválido (até 62 dias).');
+    return q;
+  };
+
+  app.get('/api/agenda', async (req) => {
+    const user = requireUser(req);
+    const q = period(req.query);
     return { today: spToday(), items: await agendaBetween(db, user, q.from, q.to) };
+  });
+
+  /** Contas no dia do vencimento e assinaturas no dia da cobrança. São as mesmas de Finanças, só mostradas aqui. */
+  app.get('/api/agenda/finance', async (req) => {
+    const user = requireUser(req);
+    const q = period(req.query);
+    const today = spToday();
+    const list = await visibleBills(db, user);
+    const items = [];
+    // Um vencimento mudado à mão pode cair no mês vizinho.
+    for (let m = addMonths(q.from.slice(0, 7), -1); m <= addMonths(q.to.slice(0, 7), 1); m = addMonths(m, 1)) {
+      for (const r of await peekMonths(db, list, m)) {
+        if (r.dueDate < q.from || r.dueDate > q.to) continue;
+        const b = list.find((x) => x.id === r.billId)!;
+        items.push({ kind: 'conta' as const, id: b.id, month: m, date: r.dueDate, name: b.name, amountCents: r.paidAt ? (r.paidAmountCents ?? r.amountCents) : r.amountCents, status: statusOf(r, today), ownerId: b.ownerId, shared: b.shared });
+      }
+    }
+    const { subs, overrides } = await visibleSubscriptions(db, user);
+    for (const c of chargesBetween(subs, overrides, q.from, q.to)) {
+      items.push({ kind: 'assinatura' as const, id: c.sub.id, month: c.month, date: c.date, name: c.sub.name, amountCents: c.amountCents, status: null, ownerId: c.sub.ownerId, shared: c.sub.shared });
+    }
+    return { items: items.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name)) };
   });
 
   app.post('/api/agenda', async (req, reply) => {
@@ -177,7 +235,7 @@ export async function agendaRoutes(app: FastifyInstance) {
     const mark = await dayOf(e, day);
     if (fields.private !== undefined && fields.private !== e.private && e.ownerId !== user.id) throw forbidden('Só quem criou pode mudar quem vê.');
     const given = Object.fromEntries(Object.entries(fields).filter(([, x]) => x !== undefined)) as Partial<z.output<typeof base>>;
-    const before = { title: e.title, startTime: e.startTime, endTime: e.endTime, forId: e.forId, private: e.private, category: e.category as (typeof CATEGORIAS_AGENDA)[number], place: e.place, notes: e.notes };
+    const before = { title: e.title, startTime: e.startTime, endTime: e.endTime, forId: e.forId, private: e.private, category: e.category as (typeof CATEGORIAS_AGENDA)[number], place: e.place, notes: e.notes, remind: e.remind as 15 | 60 | 1440 | null };
     const rule = { repeat: e.repeat as 'nao' | 'semana' | 'mes' | 'dias', weekdays: e.weekdays ? e.weekdays.split(',').map(Number) : [], until: e.until };
     const repeats = e.repeat !== 'nao';
     const only = repeats && sc === 'dia';
@@ -201,15 +259,23 @@ export async function agendaRoutes(app: FastifyInstance) {
       const copy = async () => (await tx.insert(events).values({ ...v, coupleId: e.coupleId, ownerId: e.ownerId }).returning())[0];
       /** Mudou o dia: o "feito" vai junto. */
       const moveMark = async (id: string) => {
-        if (!mark || v.date === day) return;
+        if (v.date === day) return;
+        await moveShopping(tx, { id, day }, { id, day: v.date });
+        if (!mark) return;
         const [there] = await tx.select().from(eventDays).where(and(eq(eventDays.eventId, id), eq(eventDays.date, v.date)));
-        if (!there) await tx.update(eventDays).set({ date: v.date }).where(and(eq(eventDays.eventId, id), eq(eventDays.date, day)));
+        if (there) return;
+        await tx.update(eventDays).set({ date: v.date }).where(and(eq(eventDays.eventId, id), eq(eventDays.date, day)));
+        await moverMoedas(tx, `compromisso:${id}:${day}`, `compromisso:${id}:${v.date}`);
       };
       if (only) {
         await claim({});
         await tx.insert(eventDays).values({ eventId: e.id, date: day, skipped: true }).onConflictDoUpdate({ target: [eventDays.eventId, eventDays.date], set: { skipped: true, doneBy: null, doneAt: null } });
         const n = await copy();
-        if (mark?.doneBy) await tx.insert(eventDays).values({ eventId: n.id, date: n.date, doneBy: mark.doneBy, doneAt: mark.doneAt });
+        await moveShopping(tx, { id: e.id, day }, { id: n.id, day: n.date });
+        if (mark?.doneBy) {
+          await tx.insert(eventDays).values({ eventId: n.id, date: n.date, doneBy: mark.doneBy, doneAt: mark.doneAt });
+          await moverMoedas(tx, `compromisso:${e.id}:${day}`, `compromisso:${n.id}:${n.date}`);
+        }
         return n;
       }
       // O que já passou fica como era: a série antiga termina na véspera e uma nova começa neste dia.
@@ -219,7 +285,9 @@ export async function agendaRoutes(app: FastifyInstance) {
         await claim({ until: addDays(day, -1), ...(v.private && { private: true }) }); // esconder vale também para o que passou
         const n = await copy();
         // Dias já feitos ou mudados sozinhos continuam assim na série nova.
-        await tx.update(eventDays).set({ eventId: n.id }).where(and(eq(eventDays.eventId, e.id), gte(eventDays.date, day)));
+        const levados = await tx.update(eventDays).set({ eventId: n.id }).where(and(eq(eventDays.eventId, e.id), gte(eventDays.date, day))).returning();
+        for (const l of levados) if (l.doneBy) await moverMoedas(tx, `compromisso:${e.id}:${l.date}`, `compromisso:${n.id}:${l.date}`);
+        await moveShopping(tx, { id: e.id, day, after: true }, { id: n.id });
         await moveMark(n.id);
         return n;
       }
@@ -247,6 +315,12 @@ export async function agendaRoutes(app: FastifyInstance) {
         .set({ ...(day > e.date ? { until: addDays(day, -1) } : { deletedAt: new Date() }), version: e.version + 1, updatedAt: new Date() })
         .where(eq(events.id, e.id));
     }
+    // O que faltava comprar volta para a lista da casa; se era "só eu vejo", some junto para não revelar.
+    const onlyDay = e.repeat !== 'nao' && q.scope === 'dia';
+    await db
+      .update(shoppingItems)
+      .set(e.private ? { deletedAt: new Date() } : { eventId: null, eventDate: null })
+      .where(and(eq(shoppingItems.eventId, e.id), isNull(shoppingItems.tripId), onlyDay ? eq(shoppingItems.eventDate, day) : gte(shoppingItems.eventDate, day)));
     await log(req, user, 'event.deleted', e);
     changed(user);
     return { ok: true };
@@ -256,16 +330,13 @@ export async function agendaRoutes(app: FastifyInstance) {
     const user = requireUser(req);
     const e = await load(user, req.params.id);
     const { day = e.date } = z.object({ day: date.optional() }).parse(req.body ?? {});
-    const m = await dayOf(e, day);
-    if (m?.doneBy) return { done: { by: m.doneBy, at: m.doneAt }, already: true };
-    const [d] = await db.insert(eventDays).values({ eventId: e.id, date: day, doneBy: user.id, doneAt: new Date() }).onConflictDoNothing().returning();
-    if (!d) {
-      const now = await dayOf(e, day);
-      return { done: { by: now!.doneBy, at: now!.doneAt }, already: true };
+    const r = await markDone(db, user, e, day);
+    if (!r.already) {
+      await log(req, user, 'event.done', e);
+      changed(user);
+      if (!e.private) reagir(hub, user, 'compromisso');
     }
-    await log(req, user, 'event.done', e);
-    changed(user);
-    return { done: { by: d.doneBy, at: d.doneAt }, already: false };
+    return r;
   });
 
   app.delete<{ Params: { id: string } }>('/api/agenda/:id/done', async (req) => {
@@ -276,6 +347,7 @@ export async function agendaRoutes(app: FastifyInstance) {
     if (!m?.doneBy) return { ok: true };
     if (m.doneBy !== user.id) throw forbidden('Só quem marcou como feito pode desfazer.');
     await db.delete(eventDays).where(and(eq(eventDays.eventId, e.id), eq(eventDays.date, day)));
+    await desfazerMoedas(db, `compromisso:${e.id}:${day}`);
     await log(req, user, 'event.undone', e);
     changed(user);
     return { ok: true };
