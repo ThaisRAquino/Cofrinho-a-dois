@@ -5,6 +5,7 @@ import { useMe } from '../hooks';
 import { InstallApp } from '../components/InstallApp';
 import { Avatar } from '../components/Avatar';
 import { brl, diaMes, diasAte, hojeSP, mesAtual, nomeMes, TZ } from '../ui';
+import { CompromissosDeHoje, useProximoCompromisso } from './Agenda';
 import { resumoSemana, TarefasDeHoje, useHoje, useSemanaAtual } from './Chores';
 import type { Dashboard } from './Finance';
 
@@ -38,6 +39,7 @@ export function Home() {
   const mes = mesAtual();
   const d = useQuery({ queryKey: ['dashboard', mes], queryFn: () => get<Dashboard>(`/api/dashboard?month=${mes}`) }).data;
   const semana = resumoSemana(useSemanaAtual(hoje).data?.days, hoje);
+  const proximo = useProximoCompromisso(hoje);
   const metas = d?.goals ?? [];
   const guardado = metas.reduce((s, g) => s + g.savedCents, 0);
 
@@ -64,6 +66,8 @@ export function Home() {
 
       <InstallApp compact />
 
+      <CompromissosDeHoje />
+
       <TarefasDeHoje />
 
       {d && d.bills.count + d.bills.toPay.length > 0 && <ContasAPagar contas={d.bills.toPay} mes={d.month} />}
@@ -87,17 +91,21 @@ export function Home() {
             )}
           </span>
         </Link>
-        <Link className="modulo" to="/afazeres">
+        <Link className="modulo" to="/agenda">
           <span className="emoji" aria-hidden>
-            🧹
+            📅
           </span>
-          <span className="titulo">Afazeres</span>
+          <span className="titulo">Agenda</span>
           <span className="sub">
-            {semana.total === 0 ? (
+            {proximo ? (
+              <>
+                {proximo.title}: <b>{proximo.quando}</b>
+              </>
+            ) : semana.total === 0 ? (
               'Montem a rotina da casa'
             ) : (
               <>
-                Na semana, até hoje: <b>{semana.feitos} de {semana.total} feitos</b>
+                Tarefas da semana, até hoje: <b>{semana.feitos} de {semana.total} feitos</b>
               </>
             )}
           </span>

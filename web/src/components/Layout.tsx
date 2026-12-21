@@ -73,9 +73,9 @@ export function Layout() {
           <span className="icone" aria-hidden>🏠</span>
           Início
         </NavLink>
-        <NavLink to="/afazeres" className={({ isActive }) => (isActive ? 'ativo' : '')}>
-          <span className="icone" aria-hidden>🧹</span>
-          Afazeres
+        <NavLink to="/agenda" className={({ isActive }) => (isActive ? 'ativo' : '')}>
+          <span className="icone" aria-hidden>📅</span>
+          Agenda
         </NavLink>
         <NavLink to="/financas" className={emFinancas ? 'ativo' : ''}>
           <span className="icone" aria-hidden>💰</span>

@@ -2,6 +2,7 @@
 
 | Versão | O que mudou |
 | --- | --- |
+| 0.11.0 | Aviso no celular 3 vezes ao dia até as tarefas ficarem feitas (horários por pessoa). Aba Agenda no lugar de Afazeres (2ª parte da Agenda): compromissos com hora, categoria com ícone e cor, de quem é, local, observação e repetição (toda semana, todo mês ou dias escolhidos); telas Hoje, Semana, Mês e Tarefas, com filtro de quem; mudar ou apagar só um dia ou este e os próximos, sem duplicar; concluir com um toque, com quem fez e quando; compromissos de hoje no Início |
 | 0.10.1 | Modo escuro em roxo uva no lugar do quase preto, com títulos e textos mais claros; em Contas, os valores do topo cabem em uma linha só no celular |
 | 0.10.0 | Abas novas (Início, Afazeres, Finanças, Perfil): tudo de dinheiro fica em Finanças, e o Início mostra as tarefas do dia, as contas a pagar do mês, um resumo de cada aba e uma mensagem do dia; Finanças sem número repetido: o Resumo mostra saldo, para onde foi o dinheiro e a próxima fatura, e escolhe o mês; saídas e saldo agora incluem assinatura paga fora do cartão e usam o valor pago de cada conta. Afazeres da casa (1ª parte da Agenda): tarefas de todo dia e da semana, com responsável, tique de feito com quem fez e quando, telas Hoje e Semana, pausar e apagar sem perder o histórico |
 | 0.9.2 | Entradas: escolher de quem é a entrada; passar várias de uma vez para o outro (lançou no nome errado); o assistente agora respeita "parceiro" nas entradas |

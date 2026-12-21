@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "chore_notify_hours" text DEFAULT '9,14,20' NOT NULL;

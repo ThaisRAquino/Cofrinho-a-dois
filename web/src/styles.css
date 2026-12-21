@@ -139,7 +139,8 @@ h2 {
   font-weight: 600;
   font-size: 15px;
 }
-.campo .dica {
+.campo .dica,
+.dica-hora {
   font-size: 13px;
   color: var(--texto-suave);
 }
@@ -643,6 +644,7 @@ input[type='range'] {
 /* ---------- Módulos (contas, gastos, metas...) ---------- */
 select,
 input[type='date'],
+input[type='time'],
 input[type='number'],
 textarea {
   font: inherit;
@@ -1670,4 +1672,157 @@ details > summary.botao-link {
   display: flex;
   justify-content: space-between;
   gap: 10px;
+}
+
+.linha-avisos {
+  font: inherit;
+  font-size: 14px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  border: none;
+  background: none;
+  color: var(--texto-suave);
+  cursor: pointer;
+}
+.linha-avisos u {
+  color: var(--link);
+}
+.cartao > .linha-avisos {
+  margin-top: 10px;
+  padding-bottom: 0;
+  border-top: 1px solid var(--lilas-100);
+}
+.dias.horas {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+/* Agenda */
+.filtro-quem {
+  margin: 0 0 14px;
+}
+.filtro-quem .escolha-opcao {
+  padding: 6px 13px;
+  min-height: 38px;
+  font-size: 0.88rem;
+}
+.compromisso {
+  position: relative;
+}
+.compromisso .abrir {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.compromisso .cat {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--cat) 22%, transparent);
+  border: 1.5px solid var(--cat);
+  font-size: 1.1rem;
+}
+.compromisso .hora {
+  color: var(--texto);
+  font-weight: 700;
+}
+.duas-colunas {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.dica-hora {
+  margin: -8px 0 16px;
+}
+.dia-semana .afazeres:has(+ .afazeres) {
+  padding-bottom: 10px;
+}
+.dia-semana .afazeres + .afazeres {
+  margin-top: 0;
+  border-top: 1px solid var(--lilas-100);
+}
+.duas-colunas input {
+  min-width: 0;
+}
+.calendario {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+.calendario .sem {
+  text-align: center;
+  font-size: 0.75rem;
+  color: var(--texto-suave);
+  padding-bottom: 2px;
+}
+.calendario button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 50px;
+  padding: 6px 0 4px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: none;
+  color: var(--texto);
+  font: inherit;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+.calendario button.fora {
+  opacity: 0.4;
+}
+.calendario button.hoje {
+  background: var(--roxo-600);
+  color: #fff;
+  font-weight: 700;
+}
+.calendario button[aria-pressed='true'] {
+  border-color: var(--lilas-400);
+}
+.calendario .pontos {
+  display: flex;
+  gap: 3px;
+  height: 8px;
+}
+.calendario .pontos i,
+.legenda i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cat);
+}
+.calendario .hoje .pontos i {
+  box-shadow: 0 0 0 1.5px #fff;
+}
+.legenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 10px 0 0;
+  font-size: 0.8rem;
+  color: var(--texto-suave);
+}
+.legenda span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }

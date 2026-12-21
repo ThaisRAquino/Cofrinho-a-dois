@@ -37,6 +37,8 @@ export const users = pgTable(
     termsVersion: integer('terms_version').notNull().default(0),
     termsAcceptedAt: timestamp('terms_accepted_at', { withTimezone: true }), // 'claro' | 'escuro' | 'sistema' (cada pessoa escolhe)
     avatarKey: text('avatar_key'),
+    /** Horas do dia em que a pessoa é avisada das tarefas que faltam (vazio = desligado). */
+    choreNotifyHours: text('chore_notify_hours').notNull().default('9,14,20'),
     coupleId: uuid('couple_id')
       .notNull()
       .references(() => couples.id),
@@ -640,4 +642,56 @@ export const choreDone = pgTable(
     doneAt: timestamp('done_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex('chore_done_uq').on(t.choreId, t.date), index('chore_done_date_idx').on(t.date)],
+);
+
+/**
+ * Compromissos da agenda. Um que se repete é uma linha só (a regra); os dias são calculados.
+ * Mudar "só este dia" pula o dia na regra e cria um compromisso avulso; mudar "os próximos" encerra a regra
+ * na véspera e começa outra. Assim o que já passou nunca muda.
+ */
+export const events = pgTable(
+  'events',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    coupleId: uuid('couple_id')
+      .notNull()
+      .references(() => couples.id),
+    ownerId: uuid('owner_id')
+      .notNull()
+      .references(() => users.id), // quem criou
+    /** De quem é o compromisso. Vazio = dos dois. */
+    forId: uuid('for_id').references(() => users.id),
+    /** Só quem criou vê (ex.: surpresa). */
+    private: boolean().notNull().default(false),
+    title: text().notNull(),
+    date: text().notNull(), // primeiro dia (AAAA-MM-DD)
+    startTime: text('start_time'), // HH:MM; vazio = dia todo
+    endTime: text('end_time'),
+    category: text().notNull().default('outro'),
+    place: text(),
+    notes: text(),
+    repeat: text().notNull().default('nao'), // 'nao' | 'semana' | 'mes' | 'dias'
+    weekdays: text(), // só para 'dias': "1,3"
+    until: text(), // último dia (AAAA-MM-DD)
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    version: integer().notNull().default(1),
+    createdAt: now(),
+    updatedAt: now(),
+  },
+  (t) => [index('events_couple_date_idx').on(t.coupleId, t.date)],
+);
+
+/** Um dia específico de um compromisso: concluído (quem e quando) ou pulado. */
+export const eventDays = pgTable(
+  'event_days',
+  {
+    eventId: uuid('event_id')
+      .notNull()
+      .references(() => events.id),
+    date: text().notNull(),
+    skipped: boolean().notNull().default(false),
+    doneBy: uuid('done_by').references(() => users.id),
+    doneAt: timestamp('done_at', { withTimezone: true }),
+  },
+  (t) => [primaryKey({ columns: [t.eventId, t.date] })],
 );

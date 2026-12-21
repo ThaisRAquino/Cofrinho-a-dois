@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { bills, cards, purchases, reminders, subscriptionMonths, subscriptions, users } from '../db/schema';
+import { bills, cards, choreDone, chores, purchases, reminders, subscriptionMonths, subscriptions, users } from '../db/schema';
 import { chargesBetween } from '../routes/subscriptions';
 import { invoicesFor } from '../routes/cards';
 import { isLinked } from '../lib/links';
@@ -8,6 +8,7 @@ import { pushOnce, type Pusher } from '../lib/push';
 import { addDays, addMonths, dayDiff, lastDayOfMonth, spMonth, spParts, spToday } from '../lib/time';
 import { brl } from '../lib/money';
 import { parcelIn } from '../lib/finance';
+import { fallsOn, parseHours } from '../routes/chores';
 import { ensureMonths } from '../routes/bills';
 
 export const BILL_HOUR = 9; // avisos de vencimento a partir das 9h (São Paulo)
@@ -19,6 +20,44 @@ async function recipients(db: Db, coupleId: string, ownerId: string, shared: boo
 }
 
 const fmtDia = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+
+/** "Lavar a louça, Tirar o lixo e mais 2" */
+function listar(items: { emoji: string; title: string }[]) {
+  const nomes = items.map((c) => `${c.emoji} ${c.title}`);
+  if (nomes.length > 4) return `${nomes.slice(0, 3).join(', ')} e mais ${nomes.length - 3}`;
+  return nomes.length > 1 ? `${nomes.slice(0, -1).join(', ')} e ${nomes[nomes.length - 1]}` : nomes[0];
+}
+
+/**
+ * Tarefas de hoje: nos horários que cada pessoa escolheu, um aviso só com o que ainda falta para ela
+ * (as dela e as dos dois). Tarefa feita sai do próximo aviso; tudo feito, não avisa mais.
+ */
+async function choreNotifications(db: Db, pusher: Pusher, now: Date, log?: (e: unknown) => void) {
+  const { hour } = spParts(now);
+  const today = spToday(now);
+  const people = (await db.select().from(users)).filter((u) => parseHours(u.choreNotifyHours).includes(hour));
+  if (people.length === 0) return [];
+  const due = (await db.select().from(chores).where(and(isNull(chores.deletedAt), isNull(chores.pausedAt)))).filter((c) => fallsOn(c, today));
+  if (due.length === 0) return [];
+  const done = new Set((await db.select({ id: choreDone.choreId }).from(choreDone).where(eq(choreDone.date, today))).map((d) => d.id));
+  const sent: string[] = [];
+  for (const u of people) {
+    const left = due
+      .filter((c) => c.coupleId === u.coupleId && !done.has(c.id) && (!c.assigneeId || c.assigneeId === u.id))
+      .sort((a, b) => Number(a.kind === 'diaria') - Number(b.kind === 'diaria')); // a tarefa do dia vem primeiro
+    if (left.length === 0) continue;
+    const n = left.length === 1 ? '1 tarefa' : `${left.length} tarefas`;
+    const title = hour < 12 ? `Hoje tem ${n} para você 💜` : `Ainda ${left.length === 1 ? 'falta' : 'faltam'} ${n} hoje`;
+    const res = await pushOnce(
+      db,
+      pusher,
+      { userId: u.id, kind: 'chores.today', ref: `${today}:${hour}`, msg: { title, body: `${listar(left)}. Toque para marcar como feita.`, url: '/agenda', tag: 'tarefas-hoje', ttlHours: 3 } },
+      log,
+    );
+    if (res === 'sent') sent.push(`chores:${today}:${hour}:${u.id}`);
+  }
+  return sent;
+}
 
 /**
  * Roda a cada poucos minutos. Cada aviso tem uma referência única (conta+mês+etapa, lembrete+dia),
@@ -46,6 +85,9 @@ export async function runNotifications(db: Db, pusher: Pusher, now = new Date(),
       if (res === 'sent') sent.push(`reminder:${r.id}:${uid}`);
     }
   }
+
+  // Tarefas da casa que faltam hoje
+  sent.push(...(await choreNotifications(db, pusher, now, log)));
 
   // 2) Contas perto do vencimento, no dia e atrasadas
   if (p.hour >= BILL_HOUR) {

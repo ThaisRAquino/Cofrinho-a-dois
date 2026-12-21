@@ -26,9 +26,11 @@ self.addEventListener('push', (event) => {
       icon: '/icons/icon-192.png',
       badge: '/icons/badge-96.png',
       tag: data.tag,
+      // Aviso novo com a mesma tag substitui o antigo, mas toca de novo (senão chegaria em silêncio).
+      renotify: !!data.tag,
       data: { url: data.url ?? '/' },
       lang: 'pt-BR',
-    }),
+    } as NotificationOptions),
   );
 });
 

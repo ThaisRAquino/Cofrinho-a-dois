@@ -26,13 +26,14 @@ test('criar, ticar, ver quem fez, editar, pausar e apagar', async ({ browser }) 
   const b = await entrar(celB, { displayName: 'Bruno', email: 'bruno@example.com', password: 'senha-do-bruno-456', inviteToken: convite });
   await a.reload();
 
-  await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Afazeres' }).click();
-  await b.goto('/afazeres');
+  await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Agenda' }).click();
+  await b.goto('/afazeres'); // endereço antigo continua valendo
   await shot(a, 'a1-vazio');
   const nova = async (sugestao: string, quem: string) => {
-    await a.getByRole('button', { name: '+ Nova' }).click();
+    await a.getByRole('button', { name: '+ Novo' }).click();
+    await a.getByRole('radio', { name: 'Tarefa da casa' }).click();
     await a.getByRole('button', { name: sugestao }).click();
-    await a.getByRole('radio', { name: quem }).click();
+    await a.getByRole('radiogroup', { name: 'Responsável' }).getByRole('radio', { name: quem }).click();
     if (sugestao === 'Lavar roupas') await shot(a, 'a2-nova');
     await a.getByRole('button', { name: 'Salvar tarefa' }).click();
     await expect(a.getByRole('dialog')).toHaveCount(0);
@@ -95,6 +96,12 @@ test('criar, ticar, ver quem fez, editar, pausar e apagar', async ({ browser }) 
   await expect(a.getByText('Conta de luz')).toBeVisible({ timeout: 10_000 });
   await a.waitForTimeout(3800);
   await shot(a, 'a7-inicio');
+  // Cada um escolhe os horários dos avisos
+  await a.getByRole('button', { name: /Avisos às 9h, 14h e 20h/ }).click();
+  await a.getByRole('button', { name: '20h', exact: true }).click();
+  await a.getByRole('button', { name: '19h', exact: true }).click();
+  await a.getByRole('button', { name: 'Salvar', exact: true }).click();
+  await expect(a.getByRole('button', { name: /Avisos às 9h, 14h e 19h/ })).toBeVisible();
   await a.getByRole('button', { name: 'Marcar "Limpar a casa" como feita' }).click();
   await expect(a.getByText(/é dia de/)).toHaveCount(0);
   await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Finanças' }).click();

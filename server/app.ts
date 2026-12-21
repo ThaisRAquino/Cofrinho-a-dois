@@ -30,6 +30,7 @@ import { billRoutes, billMonthVisible } from './routes/bills';
 import { attachmentRoutes, registerAttachmentKind } from './routes/attachments';
 import { reminderRoutes } from './routes/reminders';
 import { choreRoutes } from './routes/chores';
+import { agendaRoutes } from './routes/agenda';
 import { goalRoutes } from './routes/goals';
 import { cardRoutes } from './routes/cards';
 import { expenseRoutes, expenseVisible } from './routes/expenses';
@@ -260,6 +261,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(attachmentRoutes);
   await app.register(reminderRoutes);
   await app.register(choreRoutes);
+  await app.register(agendaRoutes);
   registerAttachmentKind('expense', (db, user, id) => expenseVisible(db, user, id));
   await app.register(goalRoutes);
   await app.register(cardRoutes);
