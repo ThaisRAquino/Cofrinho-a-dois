@@ -1,3 +1,4 @@
+import { corNome } from '../theme';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { del, get, patch, post } from '../api';
@@ -48,7 +49,7 @@ export function Incomes() {
             {me.partner &&
               [me.user, me.partner].map((p) => (
                 <div key={p.id}>
-                  <small style={{ color: p.color }}>{p.displayName}</small>
+                  <small style={{ color: corNome(p.color) }}>{p.displayName}</small>
                   <b>{brl(q.data!.totals.byPerson[p.id] ?? 0)}</b>
                 </div>
               ))}

@@ -1,3 +1,4 @@
+import { corNome } from '../theme';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { get } from '../api';
@@ -87,7 +88,7 @@ export function Finance() {
                 <h3 className="grupo-titulo">Entradas de cada um</h3>
                 {[me.user, me.partner].map((p) => (
                   <div className="detalhe-linha" key={p.id}>
-                    <span style={{ color: p.color }}>{p.displayName}</span>
+                    <span style={{ color: corNome(p.color) }}>{p.displayName}</span>
                     <b>{brl(d.incomeByPerson[p.id] ?? 0)}</b>
                   </div>
                 ))}
