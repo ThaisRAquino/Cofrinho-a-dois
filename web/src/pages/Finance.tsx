@@ -3,8 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { get } from '../api';
 import { useMe } from '../hooks';
 import { Loading } from '../components/Layout';
-import { Balanco, CartaoCredito, type Balance, type Credit, type ForecastMonth, type VsPrevious } from '../components/Balanco';
-import { Barra, brl, Cabecalho, CATEGORIAS, diaMes, diasAte, mesAtual, nomeMes, nomeMesCurto } from '../ui';
+import { CartaoCredito, SaldoDoMes, ParaOndeFoi, type Balance, type Credit, type ForecastMonth, type VsPrevious } from '../components/Balanco';
+import { brl, Cabecalho, CATEGORIAS, diaMes, Grupo, SeletorMes, useMes } from '../ui';
 
 export interface Dashboard {
   month: string;
@@ -40,114 +40,28 @@ export interface Dashboard {
   credit: Credit;
 }
 
-const MODULOS = [
-  ['/entradas', '💰', 'Entradas', 'Salários e extras'],
-  ['/assinaturas', '🔁', 'Assinaturas', 'O que repete todo mês'],
-  ['/lembretes', '⏰', 'Lembretes', 'Avisos nos dias escolhidos'],
-  ['/conferir', '🧮', 'Conferir cálculos', 'Se está tudo batendo'],
-] as const;
-
-/** Tudo sobre dinheiro, num lugar só. As outras telas ficam nas abas do topo. */
+/**
+ * Resumo do dinheiro no mês. Cada número aparece uma vez só: vencimentos ficam em Contas,
+ * parcelas acabando em Parcelas e o andamento das metas em Metas.
+ */
 export function Finance() {
   const me = useMe().data!;
-  const mes = mesAtual();
+  const [mes, setMes] = useMes();
   const q = useQuery({ queryKey: ['dashboard', mes], queryFn: () => get<Dashboard>(`/api/dashboard?month=${mes}`) });
   const d = q.data;
 
   return (
     <>
       <Cabecalho titulo="Finanças" sub="O mês de vocês em números" />
-
+      <SeletorMes mes={mes} onChange={setMes} />
       {q.isLoading && <Loading />}
       {d && (
         <>
-          <div className={`painel-msg ${d.message.tone === 'alerta' ? 'alerta-forte' : d.message.tone}`} role="status">
-            <b>{nomeMes(d.month).replace(/^./, (c) => c.toUpperCase())}</b>
-            <br />
-            {d.message.text}
-          </div>
-
-          <Balanco b={d.balance} vs={d.vsPrevious} temParceiro={!!me.partner} />
-
+          <SaldoDoMes entradas={d.incomeCents} saidas={d.outCents} saldo={d.balanceCents} atrasadas={d.bills.overdue.length} mes={d.month} />
+          <ParaOndeFoi b={d.balance} vs={d.vsPrevious} />
           <CartaoCredito c={d.credit} />
-
-          <section className="cartao" aria-labelledby="t-mes">
-            <h2 id="t-mes">Entradas x saídas</h2>
-            <Comparar d={d} />
-            <div className="detalhe-linha">
-              <span>Saldo do mês</span>
-              <b className={d.balanceCents < 0 ? 'vermelho' : 'verde'}>{brl(d.balanceCents)}</b>
-            </div>
-            {me.partner && d.incomeCents > 0 && (
-              <p className="dica-suave" style={{ marginBottom: 0 }}>
-                Entradas: {[me.user, me.partner].map((p) => `${p.displayName} ${brl(d.incomeByPerson[p.id] ?? 0)}`).join(' · ')}
-              </p>
-            )}
-            <p className="dica-suave" style={{ marginBottom: 0 }}>
-              Saídas = contas do mês {brl(d.bills.totalCents)}
-              {d.invoiceTotalCents > 0 && ` + faturas fora das contas ${brl(d.invoiceTotalCents)}`} + gastos fora do cartão {brl(d.expensesOutsideCardCents)}.
-            </p>
-          </section>
-
-          <section className="cartao" aria-labelledby="t-pago">
-            <div className="titulo-cartao">
-              <h2 id="t-pago">Pago x a pagar</h2>
-              <Link to="/contas" className="botao-link">
-                ver contas
-              </Link>
-            </div>
-            <Barra pct={d.paidCents + d.pendingCents ? (d.paidCents / (d.paidCents + d.pendingCents)) * 100 : 0} cor="var(--sucesso)" />
-            <div className="resumo" style={{ gridTemplateColumns: '1fr 1fr', marginTop: 10, marginBottom: 0 }}>
-              <div className="ok">
-                <small>Já pago</small>
-                <b>{brl(d.paidCents)}</b>
-              </div>
-              <div className={d.pendingCents ? 'ruim' : ''}>
-                <small>Falta pagar</small>
-                <b>{brl(d.pendingCents)}</b>
-              </div>
-            </div>
-            {d.bills.overdue.length > 0 && (
-              <ul className="lista">
-                {d.bills.overdue.map((b) => (
-                  <li key={b.id}>
-                    <Link to={`/contas?conta=${b.id}`} className="vermelho" style={{ flex: 1 }}>
-                      ⚠️ {b.name} · atrasada desde {diaMes(b.dueDate)}
-                    </Link>
-                    <b className="vermelho">{brl(b.amountCents)}</b>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {d.bills.next.length > 0 && (
-              <>
-                <h3 className="grupo-titulo" style={{ margin: '14px 0 0' }}>
-                  Próximos vencimentos
-                </h3>
-                <ul className="lista">
-                  {d.bills.next.map((b) => (
-                    <li key={b.id}>
-                      <Link to={`/contas?conta=${b.id}`} style={{ flex: 1 }}>
-                        {b.name}
-                      </Link>
-                      <span className="quando">{diasAte(b.dueDate) === 0 ? 'hoje' : diaMes(b.dueDate)}</span>
-                      <b>{brl(b.amountCents)}</b>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </section>
-
-
           {d.topExpenses.length > 0 && (
-            <section className="cartao" aria-labelledby="t-maiores">
-              <div className="titulo-cartao">
-                <h2 id="t-maiores">Maiores gastos do mês</h2>
-                <Link to="/gastos" className="botao-link">
-                  ver gastos
-                </Link>
-              </div>
+            <Grupo titulo="🔎 Maiores gastos do mês" id="maiores-gastos">
               {d.topExpenses.map((e) => (
                 <div className="gasto-grande" key={e.id}>
                   <span>
@@ -156,94 +70,40 @@ export function Finance() {
                   <b>{brl(e.amountCents)}</b>
                 </div>
               ))}
-            </section>
+            </Grupo>
           )}
-
-          {d.endingSoon.length > 0 && (
-            <section className="cartao" aria-labelledby="t-parc">
-              <div className="titulo-cartao">
-                <h2 id="t-parc">Parcelas terminando</h2>
-                <Link to="/parcelas" className="botao-link">
-                  ver todas
-                </Link>
-              </div>
-              <ul className="lista">
-                {d.endingSoon.map((p) => (
-                  <li key={p.id}>
-                    <span aria-hidden>🏁</span>
-                    <span style={{ flex: 1 }}>
-                      {p.description}
-                      <br />
-                      <small className="quando">
-                        {p.cardName} · {p.lastMonth === d.month ? 'última parcela este mês' : `termina em ${nomeMesCurto(p.lastMonth)}`}
-                        {p.currentNumber && ` (${p.currentNumber}/${p.installments})`}
-                      </small>
-                    </span>
-                    {p.amountCents != null && <b className="verde">{brl(p.amountCents)}</b>}
-                  </li>
-                ))}
-              </ul>
-              <p className="dica-suave" style={{ marginBottom: 0 }}>
-                Esses valores deixam de sair do orçamento em breve.
-              </p>
-            </section>
-          )}
-
-          {d.goals.length > 0 && (
-            <section className="cartao" aria-labelledby="t-metas">
-              <div className="titulo-cartao">
-                <h2 id="t-metas">Metas</h2>
-                <Link to="/metas" className="botao-link">
-                  ver metas
-                </Link>
-              </div>
-              {d.goals.map((g) => (
-                <Link key={g.id} to={`/metas/${g.id}`} style={{ display: 'block', textDecoration: 'none', color: 'inherit', marginBottom: 12 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, marginBottom: 4 }}>
-                    <span>
-                      {g.emoji} {g.name}
-                    </span>
-                    <span>
-                      {brl(g.savedCents)} · <b>{g.percent}%</b>
-                    </span>
+          <Grupo titulo="ℹ️ Mais detalhes" id="resumo-detalhes">
+            {me.partner && (
+              <>
+                <h3 className="grupo-titulo">Saídas: de quem são</h3>
+                <div className="detalhe-linha">
+                  <span>🔒 Só meu</span>
+                  <b>{brl(d.balance.byScope.meuCents)}</b>
+                </div>
+                <div className="detalhe-linha">
+                  <span>💜 Do casal</span>
+                  <b>{brl(d.balance.byScope.casalCents)}</b>
+                </div>
+                <h3 className="grupo-titulo">Entradas de cada um</h3>
+                {[me.user, me.partner].map((p) => (
+                  <div className="detalhe-linha" key={p.id}>
+                    <span style={{ color: p.color }}>{p.displayName}</span>
+                    <b>{brl(d.incomeByPerson[p.id] ?? 0)}</b>
                   </div>
-                  <Barra pct={g.percent} />
-                </Link>
-              ))}
-            </section>
-          )}
+                ))}
+              </>
+            )}
+            <h3 className="grupo-titulo">Como a conta é feita</h3>
+            <p style={{ margin: 0, fontSize: 15 }}>
+              Compra no crédito entra pela conta do cartão, em Contas, então nunca soma duas vezes.
+              {d.balance.assinaturas.creditCents > 0 && ` As assinaturas no cartão (${brl(d.balance.assinaturas.creditCents)}) também já estão nela.`} A próxima fatura cresce conforme vocês lançam gastos no cartão.
+            </p>
+            <Link to="/conferir" className="botao-link">
+              🤖 conferir cálculos
+            </Link>
+          </Grupo>
         </>
       )}
-
-      <div className="modulos">
-        {MODULOS.map(([to, e, t, s]) => (
-          <Link className="modulo" key={to} to={to}>
-            <span className="emoji" aria-hidden>
-              {e}
-            </span>
-            <span className="titulo">{t}</span>
-            <span className="sub">{s}</span>
-          </Link>
-        ))}
-      </div>
     </>
-  );
-}
-
-function Comparar({ d }: { d: Dashboard }) {
-  const max = Math.max(d.incomeCents, d.outCents, 1);
-  return (
-    <div className="comparar">
-      <div className="lin">
-        <span>Entradas</span>
-        <Barra pct={(d.incomeCents / max) * 100} cor="var(--sucesso)" />
-        <b className="verde">{brl(d.incomeCents)}</b>
-      </div>
-      <div className="lin">
-        <span>Saídas</span>
-        <Barra pct={(d.outCents / max) * 100} cor={d.outCents > d.incomeCents ? 'var(--erro)' : 'var(--roxo-500)'} />
-        <b className={d.outCents > d.incomeCents ? 'vermelho' : ''}>{brl(d.outCents)}</b>
-      </div>
-    </div>
   );
 }

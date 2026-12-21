@@ -98,7 +98,7 @@ test('criar, ticar, ver quem fez, editar, pausar e apagar', async ({ browser }) 
   await a.getByRole('button', { name: 'Marcar "Limpar a casa" como feita' }).click();
   await expect(a.getByText(/é dia de/)).toHaveCount(0);
   await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Finanças' }).click();
-  await expect(a.getByRole('heading', { name: /Balanço de/ })).toBeVisible();
+  await expect(a.getByRole('heading', { name: /Saldo de/ })).toBeVisible();
   await shot(a, 'a8-financas');
   await a.goto('/perfil/atualizacoes');
   await expect(a.getByText(/fez a tarefa Lavar a louça/).first()).toBeVisible();

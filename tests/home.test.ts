@@ -12,6 +12,21 @@ afterAll(async () => {
 });
 beforeEach(() => reset(ctx));
 
+it('saídas do resumo: as partes somam o total, com assinatura no Pix e conta paga por outro valor', async () => {
+  const { a } = await createCouple(ctx);
+  const M = spMonth();
+  await a.post('/api/incomes', { description: 'Salário', amountCents: 100000, date: `${M}-01` });
+  const luz = (await a.post('/api/bills', { name: 'Luz', amountCents: 10000, dueDay: 10 })).json();
+  await a.post(`/api/bills/${luz.id}/months/${M}/pay`, { amountCents: 9000 });
+  expect((await a.post('/api/subscriptions', { name: 'Streaming', amountCents: 3000, chargeDay: 5, paymentMethod: 'pix' })).statusCode).toBe(201);
+  const d = (await a.get('/api/dashboard')).json();
+  const paga = d.balance.fixas.totalCents;
+  expect(d.outCents).toBe(paga + d.balance.assinaturas.outsideCents);
+  expect(d.balance.assinaturas.outsideCents).toBe(3000);
+  expect(d.balanceCents).toBe(100000 - d.outCents);
+  expect((await a.get('/api/check')).json().ok).toBe(true);
+});
+
 it('a pagar no Início: só o mês atual e o que ficou atrasado; pagou, sai; individual do outro não aparece', async () => {
   const { a, b } = await createCouple(ctx);
   const M = spMonth();

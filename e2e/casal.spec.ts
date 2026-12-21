@@ -229,20 +229,18 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   await expect(a.getByText('Parcelado atualizado.')).toBeVisible();
   await expect(a.locator('.item', { hasText: 'Geladeira nova' }).getByText('faltam 2 parcelas')).toBeVisible();
   // Previsão das faturas e adiantar parcela
-  await expect(a.getByRole('heading', { name: 'Previsão das faturas' })).toBeVisible();
+  await expect(a.locator('summary', { hasText: 'Previsão das faturas' })).toBeVisible();
   await a.locator('.item', { hasText: 'Geladeira nova' }).click();
   await a.getByRole('button', { name: 'Adiantar 1 parcela' }).click();
   await expect(a.getByText('Liberou R$ 250,00 nas próximas faturas.')).toBeVisible();
   await expect(a.locator('.item', { hasText: 'Geladeira nova' }).getByText('falta 1 parcela')).toBeVisible();
   await shot(a, '16b-previsao');
   // Balanço do mês em Contas e no Início
-  await a.goto('/contas');
-  await expect(a.getByRole('heading', { name: /Balanço de/ })).toBeVisible();
   await a.goto('/financas');
-  await expect(a.getByRole('heading', { name: /Balanço de/ })).toBeVisible();
-  await expect(a.getByRole('heading', { name: /Cartão de crédito/ })).toBeVisible();
+  await expect(a.getByRole('heading', { name: 'Para onde foi' })).toBeVisible();
+  await expect(a.getByRole('heading', { name: /Próxima fatura do cartão/ })).toBeVisible();
   await shot(a, '16c-balanco');
-  await a.getByRole('heading', { name: /Cartão de crédito/ }).scrollIntoViewIfNeeded();
+  await a.getByRole('heading', { name: /Próxima fatura do cartão/ }).scrollIntoViewIfNeeded();
   await shot(a, '16d-credito');
   // Conferidor: refaz as contas e tudo bate
   await a.getByRole('link', { name: /conferir cálculos/ }).click();
@@ -296,11 +294,11 @@ test('primeira conta, convite, perfil e tempo real entre dois celulares', async 
   const pagar = a.locator('section', { hasText: 'A pagar em' });
   await expect(pagar.getByText('Internet')).toBeVisible();
   await expect(pagar.getByText('Aluguel')).toHaveCount(0);
-  await expect(a.getByText('Entradas x saídas')).toHaveCount(0);
+  await expect(a.getByText('Para onde foi')).toHaveCount(0);
   await expect(a.getByRole('link', { name: /Metas.*Viagem/ })).toBeVisible();
   await shot(a, '18-inicio');
   await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Finanças' }).click();
-  await expect(a.getByText('Entradas x saídas')).toBeVisible();
+  await expect(a.getByText('Para onde foi')).toBeVisible();
   await shot(a, '18-painel-pre');
   await expect(a.getByText('Maiores gastos do mês')).toBeVisible();
   await expect(a.getByText('Últimas novidades')).toHaveCount(0);

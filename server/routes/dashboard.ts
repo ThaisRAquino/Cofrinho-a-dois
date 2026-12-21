@@ -211,9 +211,10 @@ export async function dashboardRoutes(app: FastifyInstance) {
       percent: g.percent,
     }));
 
-    const outCents = bills.totalCents + invoiceTotal + outsideCents;
     // Balanço do mês e comparação com o mês anterior
     const balance = await monthBalance(db, user, m, today);
+    // Saídas = o mesmo total do balanço (conta paga entra pelo valor pago; assinatura fora do cartão também sai).
+    const outCents = balance.totalCents;
     const prev = await monthBalance(db, user, addMonths(m, -1), today);
     const diffCents = balance.totalCents - prev.totalCents;
     const vsPrevious = { month: prev.month, totalCents: prev.totalCents, diffCents, diffPct: prev.totalCents ? Math.round((diffCents / prev.totalCents) * 1000) / 10 : null };
