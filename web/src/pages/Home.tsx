@@ -2,6 +2,7 @@ import { Link, useOutletContext } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { get } from '../api';
 import { useMe } from '../hooks';
+import { AfazeresHoje } from './Chores';
 import { InstallApp } from '../components/InstallApp';
 import { Avatar } from '../components/Avatar';
 import { Balanco, CartaoCredito, type Balance, type Credit, type ForecastMonth, type VsPrevious } from '../components/Balanco';
@@ -45,6 +46,7 @@ const MODULOS = [
   ['/metas', '🪙', 'Metas', 'Desafio dos quadradinhos'],
   ['/parcelas', '💳', 'Parcelas', 'Em qual parcela e quando acaba'],
   ['/entradas', '💰', 'Entradas', 'Salários e extras'],
+  ['/afazeres', '🧹', 'Afazeres da casa', 'Quem faz o quê, todo dia e na semana'],
   ['/lembretes', '⏰', 'Lembretes', 'Avisos nos dias escolhidos'],
 ] as const;
 
@@ -79,6 +81,8 @@ export function Home() {
       )}
 
       <InstallApp compact />
+
+      <AfazeresHoje />
 
       {d && (
         <>

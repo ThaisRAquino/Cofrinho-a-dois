@@ -92,6 +92,13 @@
       "when": 1797734241459,
       "tag": "0012_fatura_automatica",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797884043297,
+      "tag": "0013_afazeres",
+      "breakpoints": true
     }
   ]
 }

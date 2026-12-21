@@ -590,3 +590,54 @@ export const apiKeys = pgTable(
   },
   (t) => [uniqueIndex('api_keys_prefix_uq').on(t.prefix)],
 );
+
+/**
+ * Afazeres da casa. São sempre do casal: os dois veem, editam e ticam.
+ * A regra fica aqui; cada vez que alguém faz vira um registro em chore_done.
+ */
+export const chores = pgTable(
+  'chores',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    coupleId: uuid('couple_id')
+      .notNull()
+      .references(() => couples.id),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    title: text().notNull(),
+    emoji: text().notNull().default('🧹'),
+    /** Dias da semana: 0 = domingo ... 6 = sábado. Tarefa diária = "0,1,2,3,4,5,6". */
+    weekdays: text().notNull(),
+    kind: text().notNull(), // 'diaria' | 'semanal'
+    /** Responsável. Vazio = os dois (revezando). */
+    assigneeId: uuid('assignee_id').references(() => users.id),
+    /** A regra atual vale a partir deste dia: mudar ou retomar não cria pendência no passado. */
+    since: text().notNull(), // AAAA-MM-DD
+    pausedAt: timestamp('paused_at', { withTimezone: true }),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    version: integer().notNull().default(1),
+    createdAt: now(),
+    updatedAt: now(),
+  },
+  (t) => [index('chores_couple_idx').on(t.coupleId)],
+);
+
+/** Quem fez e quando. Guarda o nome da tarefa na época: editar ou apagar a tarefa não muda o histórico. */
+export const choreDone = pgTable(
+  'chore_done',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    choreId: uuid('chore_id')
+      .notNull()
+      .references(() => chores.id),
+    date: text().notNull(), // o dia da tarefa (AAAA-MM-DD), que pode ser diferente do dia em que foi ticada
+    title: text().notNull(),
+    emoji: text().notNull(),
+    doneBy: uuid('done_by')
+      .notNull()
+      .references(() => users.id),
+    doneAt: timestamp('done_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('chore_done_uq').on(t.choreId, t.date), index('chore_done_date_idx').on(t.date)],
+);

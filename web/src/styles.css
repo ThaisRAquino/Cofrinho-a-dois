@@ -1481,3 +1481,98 @@ details > summary.botao-link {
 .grupo.ok > summary b {
   color: var(--sucesso);
 }
+
+/* Afazeres da casa */
+.afazeres {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.afazeres li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--lilas-100);
+}
+.afazeres li:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+.afazeres .meio {
+  flex: 1;
+  min-width: 0;
+}
+.nome-tarefa {
+  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.afazeres small {
+  color: var(--texto-suave);
+  font-size: 13px;
+}
+.afazeres .feita .nome-tarefa {
+  text-decoration: line-through;
+  color: var(--texto-suave);
+}
+.tique {
+  font: inherit;
+  font-size: 22px;
+  font-weight: 800;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  padding: 0;
+  border-radius: 50%;
+  border: 2.5px solid var(--lilas-400);
+  background: var(--superficie);
+  color: #fff;
+  cursor: pointer;
+  transition: transform 0.15s;
+}
+.tique:active {
+  transform: scale(0.9);
+}
+.tique:disabled {
+  cursor: default;
+}
+.tique:disabled:not([aria-pressed='true']) {
+  border-style: dashed;
+  opacity: 0.5;
+}
+.dia-semana.hoje {
+  border: 2px solid var(--roxo-600);
+}
+.dia-semana h2 small {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--texto-suave);
+}
+.dia-semana summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--texto-suave);
+  list-style: none;
+}
+.dia-semana summary::-webkit-details-marker {
+  display: none;
+}
+.nada {
+  margin: 0;
+  font-size: 15px;
+  color: var(--texto-suave);
+}
+.modulo:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tique {
+    transition: none;
+  }
+}
