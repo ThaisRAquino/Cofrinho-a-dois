@@ -2094,12 +2094,12 @@ details > summary.botao-link {
   margin: 16px 2px 8px;
   font-size: 16px;
 }
-.itens {
+.vitrine {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
-.item {
+.vitrine-item {
   position: relative;
   font: inherit;
   color: var(--texto);
@@ -2113,14 +2113,14 @@ details > summary.botao-link {
   background: var(--superficie);
   cursor: pointer;
 }
-.item[aria-pressed='true'] {
+.vitrine-item[aria-pressed='true'] {
   border-color: var(--lilas-400);
   box-shadow: 0 0 0 2px var(--lilas-400);
 }
-.item.raro {
+.vitrine-item.raro {
   border-color: #e5a93a;
 }
-.item .selo {
+.vitrine-item .selo {
   position: absolute;
   top: -8px;
   right: 8px;

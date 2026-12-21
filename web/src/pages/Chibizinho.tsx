@@ -190,15 +190,15 @@ function Vestir({ d, meu, onTroca, irLoja }: { d: ChibiDados; meu: Look; onTroca
         return (
           <section key={lugar} className="prateleira" aria-label={nome}>
             <h2>{nome}</h2>
-            <div className="itens">
-              <button type="button" className="item" aria-pressed={!meu[lugar]} onClick={() => usar(lugar, undefined)}>
+            <div className="vitrine">
+              <button type="button" className="vitrine-item" aria-pressed={!meu[lugar]} onClick={() => usar(lugar, undefined)}>
                 <span className="amostra vazia" style={{ fontSize: 26 }} aria-hidden>
                   🚫
                 </span>
                 <span className="item-nome">{lugar === 'cabelo' || lugar === 'roupa' || lugar === 'baixo' ? 'Original' : 'Nada'}</span>
               </button>
               {itens.map((i) => (
-                <button key={i.id} type="button" className="item" aria-pressed={meu[lugar] === i.id} onClick={() => usar(lugar, i.id)}>
+                <button key={i.id} type="button" className="vitrine-item" aria-pressed={meu[lugar] === i.id} onClick={() => usar(lugar, i.id)}>
                   <Amostra item={i} cor={me.user.color} />
                   <span className="item-nome">{i.nome}</span>
                 </button>
@@ -226,9 +226,9 @@ function Loja({ d, provando, onProvar }: { d: ChibiDados; provando: ItemLoja | n
         return (
           <section key={lugar} className="prateleira" aria-label={nome}>
             <h2>{nome}</h2>
-            <div className="itens">
+            <div className="vitrine">
               {itens.map((i) => (
-                <button key={i.id} type="button" className={`item ${i.raro ? 'raro' : ''}`} aria-pressed={provando?.id === i.id} onClick={() => onProvar(i)}>
+                <button key={i.id} type="button" className={`vitrine-item ${i.raro ? 'raro' : ''}`} aria-pressed={provando?.id === i.id} onClick={() => onProvar(i)}>
                   {i.raro && <span className="selo">raro</span>}
                   <Amostra item={i} cor={me.user.color} />
                   <span className="item-nome">{i.nome}</span>
