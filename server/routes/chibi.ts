@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { chibiItems, choreDone, chores, coins, couples, eventDays, events, shoppingTrips, users } from '../db/schema';
 import { requireUser } from '../auth/sessions';
 import { AppError, badRequest, notFound } from '../errors';
@@ -42,6 +42,9 @@ const pacote = z.object({
     .min(1)
     .max(2),
 });
+
+/** Impressão digital do arquivo oficial. Os desenhos em si nunca entram no repositório. */
+export const OFICIAL = { sha256: 'd23daff4f1329102f7b76eae520e6894c880af6536185ffa484dc97cee0d9165' };
 
 const mesDe = (d: string) => d.slice(0, 7);
 
@@ -127,6 +130,31 @@ export async function chibiRoutes(app: FastifyInstance) {
     if (antes?.key) await storage.delete(antes.key).catch(() => {});
     changed(user);
     return { ok: true };
+  });
+
+  /**
+   * Entrega dos desenhos oficiais por quem publica o app, para ninguém precisar escolher arquivo.
+   * Não pede login porque só aceita exatamente aquele arquivo, e só para casal que ainda não tem desenho.
+   */
+  app.post('/api/chibi/oficial', { bodyLimit: MAX_PACOTE + 1024, config: { rateLimit: { max: 5, timeWindow: '15 minutes' } } }, async (req) => {
+    const arquivo = (req.body as { arquivo?: unknown } | null)?.arquivo;
+    if (typeof arquivo !== 'string' || createHash('sha256').update(arquivo).digest('hex') !== OFICIAL.sha256) throw notFound('Não encontrado.');
+    const buf = Buffer.from(JSON.stringify(pacote.parse(JSON.parse(arquivo))));
+    let feitos = 0;
+    for (const c of await db.select({ id: couples.id }).from(couples).where(isNull(couples.chibiKey))) {
+      // A primeira conta criada fica com o primeiro desenho; em Ajustes dá para inverter.
+      const [dona] = await db.select({ id: users.id }).from(users).where(eq(users.coupleId, c.id)).orderBy(asc(users.createdAt)).limit(1);
+      if (!dona) continue;
+      const key = `chibis/${c.id}/${randomUUID()}.json`;
+      await storage.put(key, buf, 'application/json');
+      const [ok] = await db.update(couples).set({ chibiKey: key, chibiFirst: dona.id }).where(and(eq(couples.id, c.id), isNull(couples.chibiKey))).returning({ id: couples.id });
+      if (!ok) await storage.delete(key).catch(() => {}); // alguém enviou pelo app no mesmo instante: vale o dele
+      else {
+        feitos++;
+        changed({ id: dona.id, coupleId: c.id });
+      }
+    }
+    return { ok: true, feitos };
   });
 
   /** Os dois desenhos vieram trocados: inverte quem é quem. */

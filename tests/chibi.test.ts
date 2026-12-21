@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
+import { OFICIAL } from '../server/routes/chibi';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { setup, reset, createCouple, type Ctx } from './helpers';
+import { browser, setup, reset, createCouple, type Ctx } from './helpers';
 import { addDays, spToday } from '../server/lib/time';
 import { LOJINHA, PRESENTES } from '../server/lib/lojinha';
 import { acessorio, FUNDOS, MOLDURAS } from '../web/src/chibi/itens';
@@ -164,6 +166,27 @@ describe('desenhos', () => {
     await b.put('/api/chibi/pacote', { pacote });
     expect(await ctx.storage.list('chibis/')).toHaveLength(1);
     expect((await ver(a)).primeiro).toBe(userB.id);
+  });
+
+  it('desenhos oficiais entram sem login só com o arquivo exato, e nunca por cima do que já existe', async () => {
+    const { a, b, userA } = await createCouple(ctx);
+    const arquivo = JSON.stringify(pacote);
+    const fora = browser(ctx);
+    const antes = OFICIAL.sha256;
+    expect((await fora.post('/api/chibi/oficial', { arquivo })).statusCode).toBe(404);
+    OFICIAL.sha256 = createHash('sha256').update(arquivo).digest('hex');
+    try {
+      expect((await fora.post('/api/chibi/oficial', { arquivo: arquivo + ' ' })).statusCode).toBe(404);
+      expect((await fora.post('/api/chibi/oficial', { arquivo })).json()).toEqual({ ok: true, feitos: 1 });
+      const d = await ver(b);
+      expect(d.primeiro).toBe(userA.id);
+      expect((await b.get(d.pacote)).statusCode).toBe(200);
+      expect((await fora.get(d.pacote)).statusCode).toBe(401); // só o casal vê
+      expect((await fora.post('/api/chibi/oficial', { arquivo })).json()).toEqual({ ok: true, feitos: 0 });
+      expect((await ver(a)).pacote).toBe(d.pacote);
+    } finally {
+      OFICIAL.sha256 = antes;
+    }
   });
 });
 
