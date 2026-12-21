@@ -16,7 +16,7 @@ import { Home } from './pages/Home';
 import { Profile } from './pages/Profile';
 import { Bills } from './pages/Bills';
 import { Finance } from './pages/Finance';
-import { Chores } from './pages/Chores';
+import { Agenda } from './pages/Agenda';
 import { Reminders } from './pages/Reminders';
 import { Updates } from './pages/Updates';
 import { GoalDetail, Goals } from './pages/Goals';
@@ -65,7 +65,8 @@ export function App() {
         <Route path="/financas" element={<Finance />} />
         <Route path="/contas" element={<Bills />} />
         <Route path="/lembretes" element={<Reminders />} />
-        <Route path="/afazeres" element={<Chores />} />
+        <Route path="/agenda" element={<Agenda />} />
+        <Route path="/afazeres" element={<Navigate to="/agenda" replace />} />
         <Route path="/metas" element={<Goals />} />
         <Route path="/metas/:id" element={<GoalDetail />} />
         <Route path="/parcelas" element={<Cards />} />

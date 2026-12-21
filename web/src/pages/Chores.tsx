@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { del, get, patch, post, put, type MeResponse } from '../api';
@@ -6,13 +6,13 @@ import { useMe } from '../hooks';
 import { Avatar } from '../components/Avatar';
 import { Loading, toast } from '../components/Layout';
 import { currentSubscription, enablePush, pushSupported } from '../push';
-import { Barra, Cabecalho, Campo, diaMes, Erro, Escolha, Folha, hojeSP, Interruptor, pessoa, TZ, useAcao, Vazio } from '../ui';
+import { Barra, Campo, diaMes, Erro, Escolha, Folha, hojeSP, Interruptor, pessoa, TZ, useAcao, Vazio } from '../ui';
 
-interface Feito {
+export interface Feito {
   by: string;
   at: string;
 }
-interface Tarefa {
+export interface Tarefa {
   id: string;
   title: string;
   emoji: string;
@@ -23,7 +23,7 @@ interface Tarefa {
   version: number;
   last: (Feito & { date: string }) | null;
 }
-interface ItemDia {
+export interface ItemDia {
   choreId: string;
   title: string;
   emoji: string;
@@ -32,14 +32,14 @@ interface ItemDia {
   deleted: boolean;
   done: Feito | null;
 }
-interface Dia {
+export interface Dia {
   date: string;
   items: ItemDia[];
 }
 
 const KEYS = [['chores'], ['activity']];
-const DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
-const SEG_A_DOM = [1, 2, 3, 4, 5, 6, 0];
+export const DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+export const SEG_A_DOM = [1, 2, 3, 4, 5, 6, 0];
 const EMOJIS = ['🧹', '🍽️', '🧺', '🛏️', '🗑️', '🐶', '🪴', '🍳', '🛁', '👕', '🛒', '🔧'];
 const SUGESTOES: { title: string; emoji: string; kind: 'diaria' | 'semanal'; day?: number }[] = [
   { title: 'Lavar a louça', emoji: '🍽️', kind: 'diaria' },
@@ -51,10 +51,10 @@ const SUGESTOES: { title: string; emoji: string; kind: 'diaria' | 'semanal'; day
   { title: 'Regar as plantas', emoji: '🪴', kind: 'semanal', day: 3 },
 ];
 
-const somaDias = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
-const diaSemana = (d: string) => new Date(d + 'T00:00:00Z').getUTCDay();
+export const somaDias = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+export const diaSemana = (d: string) => new Date(d + 'T00:00:00Z').getUTCDay();
 /** Segunda-feira da semana. */
-const segundaDe = (d: string) => somaDias(d, -((diaSemana(d) + 6) % 7));
+export const segundaDe = (d: string) => somaDias(d, -((diaSemana(d) + 6) % 7));
 
 function hora(iso: string) {
   const [h, m] = new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso)).split(':');
@@ -62,9 +62,9 @@ function hora(iso: string) {
 }
 const diaDe = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
 /** "às 21h05", ou "em 23/12 às 21h05" quando foi ticada em outro dia. */
-const quandoFez = (f: Feito, date: string) => `${diaDe(f.at) === date ? '' : `em ${diaMes(diaDe(f.at))} `}às ${hora(f.at)}`;
+export const quandoFez = (f: Feito, date: string) => `${diaDe(f.at) === date ? '' : `em ${diaMes(diaDe(f.at))} `}às ${hora(f.at)}`;
 
-const nome = (me: MeResponse, id: string) => (id === me.user.id ? 'você' : (pessoa(me, id)?.displayName ?? 'alguém'));
+export const nome = (me: MeResponse, id: string) => (id === me.user.id ? 'você' : (pessoa(me, id)?.displayName ?? 'alguém'));
 
 /** O dia vira sozinho se o app ficar aberto de um dia para o outro. */
 export function useHoje() {
@@ -81,88 +81,49 @@ export function useHoje() {
   return hoje;
 }
 
-function useSemana(segunda: string) {
+export function useSemana(segunda: string) {
   const domingo = somaDias(segunda, 6);
   return useQuery({ queryKey: ['chores', 'days', segunda], queryFn: () => get<{ days: Dia[] }>(`/api/chores/days?from=${segunda}&to=${domingo}`) });
 }
-const useTarefas = () => useQuery({ queryKey: ['chores', 'list'], queryFn: () => get<{ items: Tarefa[] }>('/api/chores') });
+export const useTarefas = () => useQuery({ queryKey: ['chores', 'list'], queryFn: () => get<{ items: Tarefa[] }>('/api/chores') });
 
 /** Primeiro as minhas, depois as dos dois, depois as do outro. */
-const ordena = (me: MeResponse, items: ItemDia[]) => {
+export const ordena = (me: MeResponse, items: ItemDia[]) => {
   const peso = (i: ItemDia) => (i.assigneeId === me.user.id ? 0 : i.assigneeId ? 2 : 1);
   return [...items].sort((a, b) => peso(a) - peso(b));
 };
 
-/* ---------- Página ---------- */
-
-export function Chores() {
-  const hoje = useHoje();
-  const [aba, setAba] = useState<'hoje' | 'semana' | 'tarefas'>('hoje');
-  const [form, setForm] = useState<Tarefa | 'novo' | null>(null);
-  const lista = useTarefas();
-  const vazio = lista.data?.items.length === 0;
-  return (
-    <>
-      <Cabecalho
-        titulo="Afazeres da casa"
-        sub="Quem faz o quê, todo dia e na semana"
-        acao={
-          <button type="button" className="botao pequeno" onClick={() => setForm('novo')}>
-            + Nova
-          </button>
-        }
-      />
-      <div className="abas" role="tablist">
-        {(
-          [
-            ['hoje', 'Hoje'],
-            ['semana', 'Semana'],
-            ['tarefas', 'Tarefas'],
-          ] as const
-        ).map(([k, t]) => (
-          <button key={k} type="button" role="tab" aria-selected={aba === k} onClick={() => setAba(k)}>
-            {t}
-          </button>
-        ))}
-      </div>
-      {!vazio && aba !== 'semana' && <Avisos />}
-      {lista.isLoading && <Loading />}
-      {vazio && aba !== 'semana' && (
-        <Vazio icone="🧹">
-          Nenhuma tarefa ainda. Comece pelas de todo dia, como lavar a louça, e depois escolha o dia das da semana.
-          <br />
-          <button type="button" className="botao secundario" style={{ marginTop: 12 }} onClick={() => setForm('novo')}>
-            Criar a primeira tarefa
-          </button>
-        </Vazio>
-      )}
-      {aba === 'hoje' && !vazio && <Hoje hoje={hoje} tarefas={lista.data?.items ?? []} />}
-      {aba === 'semana' && <Semana hoje={hoje} tarefas={lista.data?.items ?? []} />}
-      {aba === 'tarefas' && lista.data && <Lista tarefas={lista.data.items} onEditar={setForm} />}
-      {form && <FormTarefa t={form === 'novo' ? null : form} onClose={() => setForm(null)} />}
-    </>
-  );
-}
-
 /* ---------- Hoje ---------- */
 
-function Hoje({ hoje, tarefas }: { hoje: string; tarefas: Tarefa[] }) {
+/** As tarefas da casa na tela Hoje da agenda. "mostra" aplica o filtro de quem. */
+export function TarefasDoDia({ hoje, mostra, onCriar }: { hoje: string; mostra: (assigneeId: string | null) => boolean; onCriar: () => void }) {
   const me = useMe().data!;
   const q = useSemana(segundaDe(hoje));
-  if (!q.data) return q.isError ? <Erro msg="Não consegui carregar. Confira sua internet." /> : <Loading />;
-  const dia = q.data.days.find((d) => d.date === hoje);
-  const itens = ordena(me, dia?.items ?? []);
+  const lista = useTarefas();
+  if (!q.data || !lista.data) return q.isError || lista.isError ? <Erro msg="Não consegui carregar. Confira sua internet." /> : <Loading />;
+  const tarefas = lista.data.items;
+  if (tarefas.length === 0 && !q.data.days.some((d) => d.items.length))
+    return (
+      <Vazio icone="🧹">
+        Nenhuma tarefa da casa ainda. Comece pelas de todo dia, como lavar a louça, e depois escolha o dia das da semana.
+        <br />
+        <button type="button" className="botao secundario" style={{ marginTop: 12 }} onClick={onCriar}>
+          Criar a primeira tarefa
+        </button>
+      </Vazio>
+    );
+  const itens = ordena(me, (q.data.days.find((d) => d.date === hoje)?.items ?? []).filter((i) => mostra(i.assigneeId)));
   const faltam = itens.filter((i) => !i.done);
   const feitos = itens.filter((i) => i.done);
   // Da semana que ficaram para trás: ainda dá tempo até domingo.
-  const antes = q.data.days.filter((d) => d.date < hoje).flatMap((d) => d.items.filter((i) => i.kind === 'semanal' && !i.done).map((i) => ({ i, date: d.date })));
+  const antes = q.data.days
+    .filter((d) => d.date < hoje)
+    .flatMap((d) => d.items.filter((i) => i.kind === 'semanal' && !i.done && mostra(i.assigneeId)).map((i) => ({ i, date: d.date })));
   return (
     <>
-      <section className="cartao">
+      <section className="cartao" aria-labelledby="t-casa">
         <div className="titulo-cartao">
-          <h2>
-            {DIAS[diaSemana(hoje)]}, {diaMes(hoje)}
-          </h2>
+          <h2 id="t-casa">🧹 Tarefas da casa</h2>
           {itens.length > 0 && (
             <b>
               {feitos.length} de {itens.length}
@@ -170,13 +131,14 @@ function Hoje({ hoje, tarefas }: { hoje: string; tarefas: Tarefa[] }) {
           )}
         </div>
         {itens.length > 0 && <Barra pct={(feitos.length / itens.length) * 100} />}
-        {itens.length === 0 && <p style={{ margin: 0 }}>Nada para hoje. Aproveitem o descanso.</p>}
+        {itens.length === 0 && <p style={{ margin: 0 }}>Nenhuma tarefa para hoje.</p>}
         {itens.length > 0 && faltam.length === 0 && <p style={{ margin: '10px 0 0' }}>Tudo feito por hoje! 🎉</p>}
         <ul className="afazeres">
-          {faltam.map((i) => (
+          {[...faltam, ...feitos].map((i) => (
             <Linha key={i.choreId} i={i} date={hoje} hoje={hoje} tarefas={tarefas} />
           ))}
         </ul>
+        <Avisos />
       </section>
       {antes.length > 0 && (
         <section className="cartao">
@@ -190,88 +152,13 @@ function Hoje({ hoje, tarefas }: { hoje: string; tarefas: Tarefa[] }) {
           </ul>
         </section>
       )}
-      {feitos.length > 0 && (
-        <section className="cartao">
-          <div className="titulo-cartao">
-            <h2>Feito hoje</h2>
-          </div>
-          <ul className="afazeres">
-            {feitos.map((i) => (
-              <Linha key={i.choreId} i={i} date={hoje} hoje={hoje} tarefas={tarefas} />
-            ))}
-          </ul>
-        </section>
-      )}
-    </>
-  );
-}
-
-/* ---------- Semana ---------- */
-
-function Semana({ hoje, tarefas }: { hoje: string; tarefas: Tarefa[] }) {
-  const me = useMe().data!;
-  const atual = segundaDe(hoje);
-  const [salto, setSalto] = useState(0);
-  const segunda = somaDias(atual, salto * 7);
-  const q = useSemana(segunda);
-  return (
-    <>
-      <div className="seletor-mes">
-        <button type="button" aria-label="Semana anterior" onClick={() => setSalto(salto - 1)}>
-          ‹
-        </button>
-        <span>
-          {diaMes(segunda)} a {diaMes(somaDias(segunda, 6))}
-          {salto !== 0 && (
-            <button type="button" className="botao-link" onClick={() => setSalto(0)}>
-              voltar para hoje
-            </button>
-          )}
-        </span>
-        <button type="button" aria-label="Próxima semana" onClick={() => setSalto(salto + 1)}>
-          ›
-        </button>
-      </div>
-      {q.isLoading && <Loading />}
-      {q.isError && <Erro msg="Não consegui carregar. Confira sua internet." />}
-      {q.data?.days.map((d) => {
-        const itens = ordena(me, d.items);
-        const daSemana = itens.filter((i) => i.kind === 'semanal');
-        const diarias = itens.filter((i) => i.kind === 'diaria');
-        const feitos = itens.filter((i) => i.done).length;
-        const linha = (i: ItemDia) => <Linha key={i.choreId} i={i} date={d.date} hoje={hoje} tarefas={tarefas} />;
-        return (
-          <section key={d.date} className={`cartao dia-semana ${d.date === hoje ? 'hoje' : ''}`} aria-label={`${DIAS[diaSemana(d.date)]}, ${diaMes(d.date)}`}>
-            <div className="titulo-cartao">
-              <h2>
-                {DIAS[diaSemana(d.date)]} <small>{diaMes(d.date)}</small> {d.date === hoje && <span className="etiqueta">hoje</span>}
-              </h2>
-              {itens.length > 0 && (d.date <= hoje || feitos > 0) && (
-                <b>
-                  {feitos} de {itens.length}
-                </b>
-              )}
-            </div>
-            {itens.length === 0 && <p className="nada">Sem tarefas</p>}
-            {daSemana.length > 0 && <ul className="afazeres">{daSemana.map(linha)}</ul>}
-            {diarias.length > 0 && (
-              <details open={d.date === hoje}>
-                <summary>
-                  Todo dia ({d.date <= hoje ? `${diarias.filter((i) => i.done).length} de ${diarias.length}` : diarias.length}) <span aria-hidden>▾</span>
-                </summary>
-                <ul className="afazeres">{diarias.map(linha)}</ul>
-              </details>
-            )}
-          </section>
-        );
-      })}
     </>
   );
 }
 
 /* ---------- Uma tarefa em um dia ---------- */
 
-function Responsavel({ me, id }: { me: MeResponse; id: string | null }) {
+export function Responsavel({ me, id }: { me: MeResponse; id: string | null }) {
   if (!me.partner) return null;
   const p = pessoa(me, id);
   return p ? (
@@ -284,7 +171,7 @@ function Responsavel({ me, id }: { me: MeResponse; id: string | null }) {
   );
 }
 
-function Linha({ i, date, hoje, tarefas, mostrarDia }: { i: ItemDia; date: string; hoje: string; tarefas: Tarefa[]; mostrarDia?: boolean }) {
+export function Linha({ i, date, hoje, tarefas, mostrarDia }: { i: ItemDia; date: string; hoje: string; tarefas: Tarefa[]; mostrarDia?: boolean }) {
   const me = useMe().data!;
   const { busy, run } = useAcao();
   const url = `/api/chores/${i.choreId}/done/${date}`;
@@ -347,16 +234,21 @@ function textoDias(t: Tarefa) {
   return s.replace(/^./, (c) => c.toUpperCase());
 }
 
-function Lista({ tarefas, onEditar }: { tarefas: Tarefa[]; onEditar: (t: Tarefa) => void }) {
+export function ListaTarefas({ mostra, onEditar }: { mostra: (assigneeId: string | null) => boolean; onEditar: (t: Tarefa) => void }) {
   const me = useMe().data!;
+  const q = useTarefas();
+  if (!q.data) return q.isError ? <Erro msg="Não consegui carregar. Confira sua internet." /> : <Loading />;
+  const tarefas = q.data.items.filter((t) => mostra(t.assigneeId));
   const primeiroDia = (t: Tarefa) => Math.min(...t.weekdays.map((d) => SEG_A_DOM.indexOf(d)));
   const grupos: [string, Tarefa[]][] = [
     ['Todo dia', tarefas.filter((t) => !t.paused && t.kind === 'diaria')],
     ['Na semana', tarefas.filter((t) => !t.paused && t.kind === 'semanal').sort((a, b) => primeiroDia(a) - primeiroDia(b))],
     ['Pausadas', tarefas.filter((t) => t.paused)],
   ];
+  if (tarefas.length === 0) return <Vazio icone="🧹">Nenhuma tarefa da casa por aqui. Toque em "+ Novo" para criar.</Vazio>;
   return (
     <>
+      <Avisos />
       {grupos.map(
         ([titulo, itens]) =>
           itens.length > 0 && (
@@ -388,7 +280,7 @@ function Lista({ tarefas, onEditar }: { tarefas: Tarefa[]; onEditar: (t: Tarefa)
   );
 }
 
-function FormTarefa({ t, onClose }: { t: Tarefa | null; onClose: () => void }) {
+export function FormTarefa({ t, topo, onClose }: { t: Tarefa | null; topo?: ReactNode; onClose: () => void }) {
   const me = useMe().data!;
   const { busy, erro, setErro, run } = useAcao();
   const [titulo, setTitulo] = useState(t?.title ?? '');
@@ -410,6 +302,7 @@ function FormTarefa({ t, onClose }: { t: Tarefa | null; onClose: () => void }) {
 
   return (
     <Folha titulo={t ? 'Editar tarefa' : 'Nova tarefa'} onClose={onClose}>
+      {topo}
       <form onSubmit={salvar} noValidate>
         {!t && (
           <div className="campo">
@@ -666,7 +559,7 @@ export function TarefasDeHoje() {
       {itens.length === 0 && (
         <p style={{ margin: 0 }}>
           {lista.data.items.length === 0 ? 'Que tal combinar quem faz o quê em casa? ' : 'Nada para hoje. Aproveitem o descanso. '}
-          <Link to="/afazeres">{lista.data.items.length === 0 ? 'Criar tarefas' : 'Ver a semana'}</Link>
+          <Link to="/agenda">{lista.data.items.length === 0 ? 'Criar tarefas' : 'Ver a semana'}</Link>
         </p>
       )}
       {itens.length > 0 && <Avisos />}

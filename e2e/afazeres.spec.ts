@@ -26,13 +26,14 @@ test('criar, ticar, ver quem fez, editar, pausar e apagar', async ({ browser }) 
   const b = await entrar(celB, { displayName: 'Bruno', email: 'bruno@example.com', password: 'senha-do-bruno-456', inviteToken: convite });
   await a.reload();
 
-  await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Afazeres' }).click();
-  await b.goto('/afazeres');
+  await a.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Agenda' }).click();
+  await b.goto('/afazeres'); // endereço antigo continua valendo
   await shot(a, 'a1-vazio');
   const nova = async (sugestao: string, quem: string) => {
-    await a.getByRole('button', { name: '+ Nova' }).click();
+    await a.getByRole('button', { name: '+ Novo' }).click();
+    await a.getByRole('radio', { name: 'Tarefa da casa' }).click();
     await a.getByRole('button', { name: sugestao }).click();
-    await a.getByRole('radio', { name: quem }).click();
+    await a.getByRole('radiogroup', { name: 'Responsável' }).getByRole('radio', { name: quem }).click();
     if (sugestao === 'Lavar roupas') await shot(a, 'a2-nova');
     await a.getByRole('button', { name: 'Salvar tarefa' }).click();
     await expect(a.getByRole('dialog')).toHaveCount(0);

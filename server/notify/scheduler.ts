@@ -51,7 +51,7 @@ async function choreNotifications(db: Db, pusher: Pusher, now: Date, log?: (e: u
     const res = await pushOnce(
       db,
       pusher,
-      { userId: u.id, kind: 'chores.today', ref: `${today}:${hour}`, msg: { title, body: `${listar(left)}. Toque para marcar como feita.`, url: '/afazeres', tag: 'tarefas-hoje', ttlHours: 3 } },
+      { userId: u.id, kind: 'chores.today', ref: `${today}:${hour}`, msg: { title, body: `${listar(left)}. Toque para marcar como feita.`, url: '/agenda', tag: 'tarefas-hoje', ttlHours: 3 } },
       log,
     );
     if (res === 'sent') sent.push(`chores:${today}:${hour}:${u.id}`);
