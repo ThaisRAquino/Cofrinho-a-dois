@@ -7,15 +7,19 @@ export interface ItemLoja {
   nome: string;
   preco: number;
   raro?: boolean;
+  /** Já é de todo mundo, sem gastar moedinhas. */
+  presente?: boolean;
 }
 const i = (lugar: Lugar, id: string, nome: string, preco: number, raro = false): ItemLoja => ({ id, lugar, nome, preco, ...(raro && { raro }) });
 
 export const LOJINHA: ItemLoja[] = [
+  { ...i('cabeca', 'gorro-natal', 'Gorro de Natal', 0), presente: true },
+  { ...i('roupa', 'roupa-natal', 'Roupa de Natal', 0), presente: true },
+  { ...i('baixo', 'baixo-natal', 'De Natal', 0), presente: true },
   i('cabeca', 'laco', 'Laço rosa', 60),
   i('cabeca', 'festa', 'Chapéu de festa', 80),
   i('cabeca', 'orelhinhas', 'Orelhinhas de gato', 120),
   i('cabeca', 'tiara-flores', 'Tiara de flores', 120),
-  i('cabeca', 'gorro-natal', 'Gorro de Natal', 120),
   i('cabeca', 'fone', 'Fone de ouvido', 150),
   i('cabeca', 'aureola', 'Auréola', 350, true),
   i('cabeca', 'coroa', 'Coroa de ouro', 500, true),
@@ -57,4 +61,5 @@ export const LOJINHA: ItemLoja[] = [
   i('moldura', 'moldura-arcoiris', 'Arco-íris', 150),
   i('moldura', 'moldura-ouro', 'De ouro', 400, true),
 ];
+export const PRESENTES = LOJINHA.filter((x) => x.presente).map((x) => x.id);
 export const ITEM = new Map(LOJINHA.map((x) => [x.id, x]));

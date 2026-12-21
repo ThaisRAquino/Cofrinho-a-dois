@@ -1,6 +1,6 @@
 {
   "name": "cofrinho-a-dois",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "description": "PWA de controle financeiro para casais",
   "scripts": {
     "dev": "concurrently -n api,web \"npm:dev:api\" \"npm:dev:web\"",

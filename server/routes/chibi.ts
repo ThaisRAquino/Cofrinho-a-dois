@@ -5,7 +5,7 @@ import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { chibiItems, choreDone, chores, coins, couples, eventDays, events, shoppingTrips, users } from '../db/schema';
 import { requireUser } from '../auth/sessions';
 import { AppError, badRequest, notFound } from '../errors';
-import { ITEM, LOJINHA, LUGARES } from '../lib/lojinha';
+import { ITEM, LOJINHA, LUGARES, PRESENTES } from '../lib/lojinha';
 import { saldoMoedas } from '../lib/moedas';
 import { spToday } from '../lib/time';
 import { sniffImage } from './profile';
@@ -31,6 +31,7 @@ const pacote = z.object({
           armS: ponto, upRot: ponto, shoulder: ponto, shoulderR: ponto, shoulderDown: ponto, neck: ponto, headTop: ponto, face: ponto,
           eyes: z.array(ponto).length(2), lens: num, eyeDist: num, tilt: num, chest: ponto, hip: ponto, feet: ponto, chin: ponto, mouth: ponto,
           brow: z.array(ponto).length(2), bbox: z.array(num).length(4), ref: z.array(z.number().min(0.01).max(1)).length(3),
+          barra: z.array(num).length(4).optional(), punhoUp: z.array(num).length(5).optional(), punhoDown: z.array(num).length(5).optional(), emblema: z.array(num).length(4).optional(),
         }),
         parts: z.partialRecord(z.enum(PARTES), parte).refine((p) => p.head && p.body && p.armUp && p.armDown),
         size: ponto,
@@ -96,7 +97,7 @@ export async function chibiRoutes(app: FastifyInstance) {
       looks: Object.fromEntries(gente.map((g) => [g.id, g.look])),
       animar: user.chibiMotion,
       moedas: Math.max(0, saldo),
-      meus: meus.map((m) => m.id),
+      meus: [...PRESENTES, ...meus.map((m) => m.id)],
       valores: { diaria: casal.coinDaily, semanal: casal.coinWeekly, compromisso: casal.coinEvent },
       loja: LOJINHA,
       mes: { mes, feitos: porMes.get(mes) ?? {} },
@@ -143,7 +144,7 @@ export async function chibiRoutes(app: FastifyInstance) {
   app.put('/api/chibi/look', async (req) => {
     const user = requireUser(req);
     const b = z.object({ look: z.partialRecord(z.enum(LUGARES), z.string().max(40)) }).parse(req.body);
-    const ids = Object.values(b.look).filter((v): v is string => !!v);
+    const ids = Object.values(b.look).filter((v): v is string => !!v && !PRESENTES.includes(v));
     for (const [lugar, id] of Object.entries(b.look)) if (id && ITEM.get(id)?.lugar !== lugar) throw badRequest('Esse item não vai nesse lugar.');
     if (ids.length) {
       const tem = await db.select({ id: chibiItems.itemId }).from(chibiItems).where(and(eq(chibiItems.userId, user.id), inArray(chibiItems.itemId, ids)));
@@ -159,7 +160,7 @@ export async function chibiRoutes(app: FastifyInstance) {
     const user = requireUser(req);
     const { item: id } = z.object({ item: z.string().max(40) }).parse(req.body);
     const item = ITEM.get(id);
-    if (!item) throw notFound('Esse item não existe na lojinha.');
+    if (!item || item.presente) throw notFound('Esse item não está à venda na lojinha.');
     const saldo = await db.transaction(async (tx) => {
       // Uma compra por vez para cada pessoa: dois toques juntos não gastam em dobro nem deixam o saldo negativo.
       await tx.select({ id: users.id }).from(users).where(eq(users.id, user.id)).for('update');

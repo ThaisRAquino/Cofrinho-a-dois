@@ -138,7 +138,9 @@ function Amostra({ item, cor }: { item: ItemLoja; cor: string }) {
     );
   const p = acessorio(item.id);
   if (p?.cor) {
-    const fundo = p.cor2
+    const fundo = p.estampa === 'noel'
+      ? `linear-gradient(180deg, ${p.cor} 0 46%, #221a24 46% 62%, ${p.cor} 62% 80%, #fff 80%)`
+      : p.cor2
       ? `linear-gradient(180deg, ${p.cor}, ${p.cor2})`
       : p.estampa === 'listras'
         ? `repeating-linear-gradient(180deg, ${p.cor} 0 7px, #fff 7px 13px)`

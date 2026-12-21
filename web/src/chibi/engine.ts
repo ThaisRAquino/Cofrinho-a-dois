@@ -27,6 +27,11 @@ export interface Rig {
   brow: number[][];
   bbox: number[];
   ref: [number, number, number];
+  /** Onde passam a barra da blusa, os punhos e a estampa do peito: usado pelas roupas com detalhe. */
+  barra?: number[];
+  punhoUp?: number[];
+  punhoDown?: number[];
+  emblema?: number[];
 }
 interface Part {
   x: number;
@@ -90,17 +95,28 @@ export const POSE: Pose = {
 
 const VS = `attribute vec2 p;attribute vec2 t;attribute vec2 n;uniform vec4 v;varying vec2 q;varying vec2 m;
 void main(){q=t;m=n;gl_Position=vec4(p.x*v.x+v.z,p.y*v.y+v.w,0.,1.);}`;
-const FS = `precision mediump float;varying vec2 q;varying vec2 m;
-uniform sampler2D a;uniform sampler2D k;uniform vec4 ch;uniform vec4 ch2;uniform vec4 ct;uniform vec4 cb;uniform vec3 rf;uniform vec2 luz;uniform float liso;uniform float op;uniform vec2 dim;uniform float est;
+const FS = `precision highp float;varying vec2 q;varying vec2 m;
+uniform sampler2D a;uniform sampler2D k;uniform vec4 ch;uniform vec4 ch2;uniform vec4 ct;uniform vec4 cb;uniform vec3 rf;uniform vec2 luz;uniform float liso;uniform float op;uniform vec2 dim;uniform float est;uniform float zona;uniform vec2 cen;uniform vec4 barra;uniform vec4 emb;uniform vec4 pun;uniform float pg;
 vec3 tinta(vec3 c,vec3 alvo,float r){float l=dot(c,vec3(.299,.587,.114))/r;vec3 x=alvo*min(l,1.35);return mix(x,vec3(1.),clamp((l-1.25)*.55,0.,.75));}
 float coracao(vec2 p){p=fract(p)*2.4-1.2;p.y=-p.y+.15;float d=p.x*p.x+p.y*p.y-.35;return step(d*d*d-p.x*p.x*p.y*p.y*p.y*.9,0.);}
+// roupa de Papai Noel: barra e punhos de pelinho, cinto preto e fivela dourada
+vec3 noel(vec3 r,inout float g){vec2 P=cen+vec2(210.,620.)*m+vec2(0.,60.);float o=3.*sin(P.x*.17)+2.5*sin(P.y*.19+P.x*.05);
+float l=clamp(dot(r,vec3(.299,.587,.114))/rf.y,.55,1.15);
+if(zona<1.5){vec2 e=smoothstep(emb.xy-26.,emb.xy+4.,P)*(1.-smoothstep(emb.zw-4.,emb.zw+26.,P));if(e.x*e.y>.01){g=max(g,e.x*e.y);l=mix(l,1.05,e.x*e.y);}}
+vec3 k=tinta(vec3(l*rf.y),ct.rgb,rf.y);vec3 pelo=vec3(.99,.965,.985)*(.74+.26*l)*(.98+.02*sin(P.x*.5)*sin(P.y*.47));float f=0.;
+if(zona<1.5){float xm=(barra.z+barra.w)*.5;float u=(P.x-xm)/(barra.w-barra.z)*2.;float d=mix(barra.y,barra.x,min(u*u,1.))-P.y;float X=abs(P.x-xm-2.);
+f=max(1.-smoothstep(39.,43.,d+o),(1.-smoothstep(22.,25.,X+o*.6))*step(120.,d));k=mix(k,pelo,f);
+float b=smoothstep(70.,73.,d)*(1.-smoothstep(120.,123.,d));k=mix(k,vec3(.13,.10,.14)*(.7+.5*l),b);
+float Y=abs(d-96.5);float q1=step(X,40.)*step(Y,33.);float q2=step(X,26.)*step(Y,19.);k=mix(k,vec3(1.,.80,.32)*(.86+.2*smoothstep(-30.,30.,d-96.5)),q1*(1.-q2));k=mix(k,vec3(.45,.26,.05),q1*step(37.,X)+q1*step(30.,Y)*.9*(1.-step(37.,X)));}
+else{vec2 v=normalize(pun.zw-pun.xy);float d=abs(dot(P-pun.xy,vec2(-v.y,v.x)));f=1.-smoothstep(pg*.5-2.,pg*.5+2.,d+o*.6);k=mix(k,pelo,f);}
+return k;}
 void main(){vec4 c=texture2D(a,q);if(c.a<.004)discard;vec3 r=c.rgb/c.a;
 if(liso<.5){vec3 w=texture2D(k,q).rgb;
 if(ch.a>0.)r=mix(r,tinta(r,mix(ch.rgb,ch2.rgb,ch2.a*smoothstep(-.35,.75,m.y)),rf.x),w.r);
 if(ct.a>0.){vec3 alvo=ct.rgb;vec2 g=q*dim;
 if(est>.5&&est<1.5)alvo=mix(alvo,vec3(1.),smoothstep(.44,.52,fract(g.y/34.))*(1.-smoothstep(.94,1.,fract(g.y/34.)))*.88);
-if(est>1.5)alvo=mix(alvo,vec3(1.,.96,.98),coracao(g/44.)*.9);
-r=mix(r,tinta(r,alvo,rf.y),w.g);}
+if(est>1.5&&est<2.5)alvo=mix(alvo,vec3(1.,.96,.98),coracao(g/44.)*.9);
+if(est>2.5&&zona>.5){float g=w.g;vec3 k=noel(r,g);r=mix(r,k,g);}else r=mix(r,tinta(r,alvo,rf.y),w.g);}
 if(cb.a>0.)r=mix(r,tinta(r,cb.rgb,rf.z),w.b);
 vec2 s=clamp(m,-1.,1.);float z=sqrt(max(0.,1.-dot(s,s)*.8));vec3 N=normalize(vec3(s,z+.15));vec3 L=normalize(vec3(luz,.75));
 float d=dot(N,L);r*=.90+.17*d;
@@ -172,7 +188,7 @@ export class Motor {
     gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS));
     gl.linkProgram(pr);
     gl.useProgram(pr);
-    for (const n of ['v', 'a', 'k', 'ch', 'ch2', 'ct', 'cb', 'rf', 'luz', 'liso', 'op', 'dim', 'est']) this.loc[n] = gl.getUniformLocation(pr, n);
+    for (const n of ['v', 'a', 'k', 'ch', 'ch2', 'ct', 'cb', 'rf', 'luz', 'liso', 'op', 'dim', 'est', 'zona', 'cen', 'barra', 'emb', 'pun', 'pg']) this.loc[n] = gl.getUniformLocation(pr, n);
     this.vb = gl.createBuffer()!;
     this.ib = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vb);
@@ -293,7 +309,12 @@ export class Motor {
     gl.uniform4f(this.loc.ch2!, ...hex(hc?.cor2));
     gl.uniform4f(this.loc.ct!, ...hex(tc?.cor));
     gl.uniform4f(this.loc.cb!, ...hex(bc?.cor));
-    gl.uniform1f(this.loc.est!, tc?.estampa === 'listras' ? 1 : tc?.estampa === 'coracoes' ? 2 : 0);
+    gl.uniform1f(this.loc.est!, tc?.estampa === 'listras' ? 1 : tc?.estampa === 'coracoes' ? 2 : tc?.estampa === 'noel' && R.barra ? 3 : 0);
+    gl.uniform2f(this.loc.cen!, R.chest[0], R.chest[1]);
+    const [b0, b1, b2, b3] = R.barra ?? [0, 0, 0, 1];
+    gl.uniform4f(this.loc.barra!, b0, b1, b2, b3);
+    const [e0, e1, e2, e3] = R.emblema ?? [0, 0, 0, 0];
+    gl.uniform4f(this.loc.emb!, e0, e1, e2, e3);
     gl.uniform3f(this.loc.rf!, ...R.ref);
     gl.uniform2f(this.loc.dim!, c.size[0], c.size[1]);
     gl.uniform2f(this.loc.luz!, -0.55 - pose.yaw * 0.5, -0.75 + pose.pitch * 0.4);
@@ -355,6 +376,12 @@ export class Motor {
     const parte = (nome: string, n: number, f: Fn, norm = nCorpo) => {
       const p = c.parts[nome];
       if (!p) return;
+      const punho = nome === 'armUp' ? R.punhoUp : nome === 'armDown' ? R.punhoDown : null;
+      gl.uniform1f(this.loc.zona!, nome === 'body' ? 1 : punho ? 2 : 0);
+      if (punho) {
+        gl.uniform4f(this.loc.pun!, punho[0], punho[1], punho[2], punho[3]);
+        gl.uniform1f(this.loc.pg!, punho[4]);
+      }
       usar(T.a, false);
       this.malha(p, [p.u / c.size[0], p.v / c.size[1], p.uw / c.size[0], p.uh / c.size[1]], n, f, norm);
     };
@@ -431,7 +458,7 @@ export function quadroCorpo(R: Rig, folga = 1) {
   const w = h * 0.86;
   return { x: (x0 + x1) / 2 - w / 2, y: y1 + 50 - h, w, h };
 }
-export function quadroRosto(R: Rig) {
-  const l = 800;
-  return { x: R.face[0] + 25 - l / 2, y: R.face[1] - 85 - l / 2, w: l, h: l };
+export function quadroRosto(R: Rig, comChapeu = false) {
+  const l = comChapeu ? 890 : 800;
+  return { x: R.face[0] + 25 - l / 2, y: R.face[1] - (comChapeu ? 130 : 85) - l / 2, w: l, h: l };
 }

@@ -15,7 +15,7 @@ export interface Peca {
   dy: number;
   cor?: string;
   cor2?: string;
-  estampa?: 'listras' | 'coracoes';
+  estampa?: 'listras' | 'coracoes' | 'noel';
   atras?: Peca;
 }
 
@@ -57,6 +57,8 @@ const TUDO: Peca[] = [
   cor('roupa-preta', '#3b3440'),
   cor('roupa-listrada', '#5a7fd6', { estampa: 'listras' }),
   cor('roupa-coracoes', '#e0558f', { estampa: 'coracoes' }),
+  cor('roupa-natal', '#d3202f', { estampa: 'noel' }),
+  cor('baixo-natal', '#c91d2d'),
   cor('baixo-azul', '#4d78b8'),
   cor('baixo-lilas', '#b79be6'),
   cor('baixo-preto', '#3d3642'),
@@ -74,9 +76,9 @@ const TUDO: Peca[] = [
   peca('festa', '0 0 120 150',
     `<path d="M60 12L104 134Q60 152 16 134Z" fill="url(#a)" stroke="${TR}" stroke-width="4"/><path d="M50 44Q62 52 74 48M38 76Q62 90 84 78M26 108Q60 126 96 110" stroke="#fff" stroke-width="7" fill="none" stroke-opacity=".85"/><circle cx="60" cy="14" r="12" fill="#ffd45e" stroke="${TR}" stroke-width="4"/>`,
     { defs: grad('a', '#8ec9ff', '#a66cf0'), escala: 0.36, dx: 4, dy: 9, ay: 0.95 }),
-  peca('gorro-natal', '0 0 240 170',
-    `<path d="M26 128C30 60 84 10 146 18 190 24 218 62 220 104 196 82 178 78 168 84 186 100 200 116 206 130Z" fill="url(#a)" stroke="${TR}" stroke-width="4"/><path d="M92 40C76 54 62 76 58 100" stroke="#ff8d8d" stroke-width="7" fill="none" stroke-opacity=".7"/><path d="M20 128Q14 112 34 112 112 92 206 112 224 114 220 134 222 154 204 152 112 134 34 154 16 156 20 128Z" fill="#fff" stroke="${TR}" stroke-width="4"/><circle cx="222" cy="110" r="17" fill="#fff" stroke="${TR}" stroke-width="4"/>`,
-    { defs: grad('a', '#f2565b', '#c22a38'), escala: 0.98, dy: 26, dx: 2, ay: 0.82 }),
+  peca('gorro-natal', '0 0 300 210',
+    `<path d="M34 158C34 84 84 22 152 18 206 14 250 46 268 104 272 118 258 126 250 114 240 96 226 84 212 82 226 104 234 128 236 156Z" fill="url(#a)" stroke="${TR}" stroke-width="5"/><path d="M212 82C196 70 172 66 156 72M206 156C206 136 200 116 190 102" stroke="#9c1a28" stroke-width="5" fill="none" stroke-opacity=".7"/><path d="M116 38C86 54 64 84 58 122" stroke="#ff9a9a" stroke-width="9" fill="none" stroke-opacity=".65"/><path d="M22 170C12 150 24 136 42 142 50 128 70 126 80 134 92 122 114 120 124 129 138 119 158 120 168 130 182 122 202 126 208 137 224 131 244 138 246 152 258 166 248 184 232 182 222 194 204 192 196 182 184 190 166 188 158 178 146 186 126 185 118 177 106 188 88 188 80 180 68 194 48 196 42 184 30 188 22 182 22 170Z" fill="url(#b)" stroke="${TR}" stroke-width="5"/><path d="M262 92c12-6 26 2 27 14 9 9 5 24-7 28-8 10-24 8-29-3-12-4-15-19-6-28-1-6 6-12 15-11Z" fill="url(#b)" stroke="${TR}" stroke-width="5"/>`,
+    { defs: grad('a', '#f0474f', '#b81c2c') + grad('b', '#ffffff', '#e6dff0'), escala: 1.2, dy: 34, dx: -3, ay: 0.8 }),
   peca('fone', '0 0 280 200',
     `<path d="M28 160C20 20 260 20 252 160" fill="none" stroke="${TR}" stroke-width="22"/><path d="M28 160C20 20 260 20 252 160" fill="none" stroke="url(#a)" stroke-width="14"/><rect x="6" y="128" width="42" height="66" rx="20" fill="url(#a)" stroke="${TR}" stroke-width="4"/><rect x="232" y="128" width="42" height="66" rx="20" fill="url(#a)" stroke="${TR}" stroke-width="4"/><path d="M18 144v24M262 144v24" stroke="#fff" stroke-opacity=".7" stroke-width="5"/>`,
     { defs: grad('a', '#ffb0d6', '#b06cf0'), escala: 1.58, dy: 2, dx: 3, ay: 0.22 }),

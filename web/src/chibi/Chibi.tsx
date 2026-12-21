@@ -174,7 +174,7 @@ export function Rostinho({ char, look, tamanho, nome, cor }: { char: CharData; l
     const tela = { ctx, visivel: true };
     filme.telas.add(tela);
     const c2 = filme.cv.getContext('2d')!;
-    const q = quadroRosto(char.rig);
+    const q = quadroRosto(char.rig, !!look.cabeca);
     const pinta = (T: number) => {
       if (![...filme.telas].some((t) => t.visivel)) return;
       c2.clearRect(0, 0, px, px);

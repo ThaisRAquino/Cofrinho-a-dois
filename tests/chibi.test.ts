@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setup, reset, createCouple, type Ctx } from './helpers';
 import { addDays, spToday } from '../server/lib/time';
-import { LOJINHA } from '../server/lib/lojinha';
+import { LOJINHA, PRESENTES } from '../server/lib/lojinha';
 import { acessorio, FUNDOS, MOLDURAS } from '../web/src/chibi/itens';
 import { climaDoDia } from '../web/src/chibi/Palquinho';
 import { reacaoDe, reacaoDoPar } from '../web/src/chibi/Reacoes';
@@ -112,7 +112,15 @@ describe('lojinha e guarda-roupa', () => {
     expect((await b.put('/api/chibi/look', { look: { cabeca: 'laco' } })).statusCode).toBe(400);
     const deB = await ver(b);
     expect(deB.looks).toEqual({ [userA.id]: { cabeca: 'laco' }, [userB.id]: {} });
-    expect([deB.moedas, deB.meus]).toEqual([0, []]); // o saldo do outro não aparece
+    expect([deB.moedas, deB.meus]).toEqual([0, PRESENTES]); // o saldo do outro não aparece
+  });
+
+  it('a roupinha de Natal é presente: dá para vestir sem comprar, e não fica à venda', async () => {
+    const { b } = await createCouple(ctx);
+    const look = { cabeca: 'gorro-natal', roupa: 'roupa-natal', baixo: 'baixo-natal' };
+    expect((await b.put('/api/chibi/look', { look })).json()).toEqual({ look });
+    expect((await b.post('/api/chibi/comprar', { item: 'gorro-natal' })).statusCode).toBe(404);
+    expect((await b.put('/api/chibi/look', { look: { ...look, rosto: 'oculos-coracao' } })).statusCode).toBe(400);
   });
 
   it('todo item da lojinha tem aparência no app', () => {
