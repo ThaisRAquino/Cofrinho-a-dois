@@ -125,3 +125,34 @@ export function pose(acao: Acao, t: number, T: number, semente: number, lado = 0
   }
   return p;
 }
+
+/**
+ * O rostinho da foto de perfil: nunca fica parado. Respira, balança, olha para os lados, pisca
+ * e de vez em quando abre um sorriso ou dá um tchauzinho. Os gestos são maiores porque o círculo é pequeno.
+ */
+export function poseRosto(T: number, semente: number): Pose {
+  const T2 = T + semente * 3.7;
+  const p = pose('parado', 0, T, semente);
+  p.rot = 4.2 * sin(T2 * 1.15) + 1.2 * sin(T2 * 2.3 + 1);
+  p.yaw = 0.85 * sin(T2 * 0.72) * (0.65 + 0.35 * sin(T2 * 0.31));
+  p.pitch = 0.4 * sin(T2 * 0.93 + 0.8);
+  p.lean = 0.35 * sin(T2 * 1.15 - 0.4);
+  p.cabelo = 0.95 * sin(T2 * 1.15 - 0.9) + 0.25 * sin(T2 * 2.6);
+  // a cada 8 segundos, um gesto: sorriso, tchauzinho, sorriso...
+  const ciclo = 8;
+  const t = T2 % ciclo;
+  const k = suave(t / 0.35) * (1 - suave((t - 1.5) / 0.4));
+  if (k > 0) {
+    p.sobrancelha = -0.9 * k;
+    p.pulo = max(0, sin(t * 7)) * 16 * k;
+    if (Math.floor(T2 / ciclo) % 2) {
+      p.bracoE = k;
+      p.giroE = 11 * sin(t * 11) * k;
+    }
+    if (k > 0.45) {
+      p.olhos = 'felizes';
+      p.boca = 'aberta';
+    }
+  }
+  return p;
+}

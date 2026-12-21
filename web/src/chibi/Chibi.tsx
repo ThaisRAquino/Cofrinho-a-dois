@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api, get } from '../api';
 import { useMe } from '../hooks';
 import { pegarMotor, POSE, quadroCorpo, quadroRosto, type CharData, type Look } from './engine';
-import { DURACAO, pose, type Acao } from './poses';
+import { DURACAO, pose, poseRosto, type Acao } from './poses';
 import { FUNDOS, MOLDURAS } from './itens';
 
 export interface ItemLoja {
@@ -143,8 +143,14 @@ function parada(a: Acao) {
   return a === 'parado' ? POSE : { ...pose(a, d ? d * 0.45 : 9, 1, 0), squash: 0 };
 }
 
-// ---- rostinho no lugar da foto: desenha de olhos abertos e fechados uma vez e pisca trocando as duas
-const figurinhas = new Map<string, HTMLCanvasElement>();
+// ---- rostinho vivo no lugar da foto. A mesma pessoa no mesmo tamanho é desenhada uma vez por quadro
+// e copiada para todos os círculos da tela, então uma lista cheia não pesa.
+interface Filme {
+  cv: HTMLCanvasElement;
+  telas: Set<{ ctx: CanvasRenderingContext2D; visivel: boolean }>;
+  parar?: () => void;
+}
+const filmes = new Map<string, Filme>();
 export function Rostinho({ char, look, tamanho, nome, cor }: { char: CharData; look: Look; tamanho: number; nome: string; cor: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const mexe = useAnimar();
@@ -155,42 +161,51 @@ export function Rostinho({ char, look, tamanho, nome, cor }: { char: CharData; l
     const m = pegarMotor();
     if (!cv || !ctx || !m) return;
     const px = (cv.width = cv.height = Math.round(tamanho * Math.min(3, window.devicePixelRatio || 1)));
+    const semente = char.atlas.length % 7;
+    const id = `${char.atlas.length}|${char.atlas.slice(200, 240)}|${chave}|${px}|${mexe}`;
+    let f = filmes.get(id);
+    if (!f) {
+      const novo = document.createElement('canvas');
+      novo.width = novo.height = px;
+      f = { cv: novo, telas: new Set() };
+      filmes.set(id, f);
+    }
+    const filme = f;
+    const tela = { ctx, visivel: true };
+    filme.telas.add(tela);
+    const c2 = filme.cv.getContext('2d')!;
     const q = quadroRosto(char.rig);
-    const base = `${char.atlas.length}|${char.atlas.slice(200, 240)}|${chave}|${px}`;
-    const faz = (fechado: boolean) => {
-      const k = base + fechado;
-      let c = figurinhas.get(k);
-      if (!c) {
-        c = document.createElement('canvas');
-        c.width = c.height = px;
-        if (!m.desenhar(c.getContext('2d')!, char, { ...POSE, olhos: fechado ? 'fechados' : 'abertos' }, look, q, px, px)) return null;
-        if (!m.carregando) figurinhas.set(k, c);
-      }
-      return c;
+    const pinta = (T: number) => {
+      if (![...filme.telas].some((t) => t.visivel)) return;
+      c2.clearRect(0, 0, px, px);
+      if (!m.desenhar(c2, char, mexe ? poseRosto(T, semente) : POSE, look, q, px, px)) return;
+      for (const t of filme.telas)
+        if (t.visivel) {
+          t.ctx.clearRect(0, 0, px, px);
+          t.ctx.drawImage(filme.cv, 0, 0);
+        }
     };
-    const mostra = (fechado: boolean) => {
-      const c = faz(fechado);
-      if (!c) return;
-      ctx.clearRect(0, 0, px, px);
-      ctx.drawImage(c, 0, 0);
-    };
-    const refaz = () => mostra(false);
-    refaz();
-    m.aoCarregar.add(refaz);
-    let t = 0;
-    const ciclo = () => {
-      t = window.setTimeout(() => {
-        mostra(true);
-        t = window.setTimeout(() => {
-          mostra(false);
-          ciclo();
-        }, 130);
-      }, 2600 + Math.random() * 4200);
-    };
-    if (mexe && tamanho >= 40) ciclo();
+    const agora = () => pinta(performance.now() / 1000);
+    agora();
+    m.aoCarregar.add(agora);
+    if (mexe && !filme.parar) {
+      let antes = 0;
+      filme.parar = animar((T) => {
+        if (T - antes < 0.045) return;
+        antes = T;
+        pinta(T);
+      });
+    }
+    const io = new IntersectionObserver(([e]) => (tela.visivel = e.isIntersecting));
+    io.observe(cv);
     return () => {
-      clearTimeout(t);
-      m.aoCarregar.delete(refaz);
+      io.disconnect();
+      m.aoCarregar.delete(agora);
+      filme.telas.delete(tela);
+      if (!filme.telas.size) {
+        filme.parar?.();
+        filmes.delete(id);
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [char, chave, tamanho, mexe]);
