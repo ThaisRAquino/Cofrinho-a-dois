@@ -87,6 +87,18 @@ const ALLOWED: [string, RegExp][] = [
   ['POST', /^\/api\/incomes$/],
   ['POST', /^\/api\/incomes\/owner$/],
   ['GET', /^\/api\/reminders$/],
+  // Agenda, tarefas da casa e compras (sem apagar, sem desfazer e sem mexer nos avisos)
+  ['GET', /^\/api\/agenda(\/finance)?(\?.*)?$/],
+  ['POST', /^\/api\/agenda$/],
+  ['PATCH', new RegExp(`^/api/agenda/${ID}$`)],
+  ['POST', new RegExp(`^/api/agenda/${ID}/done$`)],
+  ['GET', /^\/api\/chores(\/days)?(\?.*)?$/],
+  ['POST', /^\/api\/chores$/],
+  ['PATCH', new RegExp(`^/api/chores/${ID}$`)],
+  ['POST', new RegExp(`^/api/chores/${ID}/done/\\d{4}-\\d{2}-\\d{2}$`)],
+  ['GET', /^\/api\/shopping(\?.*)?$/],
+  ['POST', /^\/api\/shopping$/],
+  ['PATCH', new RegExp(`^/api/shopping/${ID}$`)],
   ['GET', /^\/api\/assistant\/me$/],
 ];
 

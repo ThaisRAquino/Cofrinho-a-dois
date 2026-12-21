@@ -7,6 +7,7 @@ import { requireUser, type SessionUser } from '../auth/sessions';
 import { actorOf } from '../auth/apiKeys';
 import { badRequest, conflict, forbidden, notFound } from '../errors';
 import { patchOf } from '../lib/items';
+import { comQuem, fieldError, normFor, quem, sameText } from '../lib/assistantInput';
 import { logActivity } from '../lib/activity';
 import { desfazerMoedas, ganharMoedas, moverMoedas, reagir } from '../lib/moedas';
 import { DATE_RE, addDays, addMonths, dayDiff, dueDateIn, spToday } from '../lib/time';
@@ -167,11 +168,22 @@ async function moveShopping(tx: Pick<Db, 'update'>, from: { id: string; day: str
   }
 }
 
+/** Compromisso que se repete: o assistente precisa dizer qual dia e se muda só ele ou os próximos, nunca adivinhar. */
+function askWhich(e: Event, body: unknown, changing: boolean) {
+  if (e.repeat === 'nao') return;
+  const b = (body ?? {}) as { day?: unknown; scope?: unknown };
+  if (!b.day) throw fieldError('day', 'esse compromisso se repete. Diga o dia (AAAA-MM-DD).');
+  if (changing && !b.scope) throw fieldError('scope', 'esse compromisso se repete. Pergunte se muda só esse dia ("dia") ou esse e os próximos ("proximos").');
+}
+
 export async function agendaRoutes(app: FastifyInstance) {
   const { db, hub } = app.deps;
   const changed = (u: SessionUser) => hub.publish(u.coupleId, { type: 'agenda.changed', by: u.id });
   const log = (req: Parameters<typeof actorOf>[0], u: SessionUser, action: string, e: Event) =>
     logActivity(db, u.coupleId, actorOf(req), action, 'event', e.id, { name: e.title }, e.private ? e.ownerId : null);
+
+  /** Para o assistente, diz também de quem é e quem fez, sem nomes. */
+  const out = (req: Parameters<typeof actorOf>[0], u: SessionUser, v: ReturnType<typeof view>) => (req.apiKeyId ? { ...v, owner: quem(u, v.forId), done: comQuem(u, v.done) } : v);
 
   const load = (user: SessionUser, id: string) => loadEvent(db, user, id);
   const dayOf = (e: Event, d: string) => eventDay(db, e, d);
@@ -191,7 +203,7 @@ export async function agendaRoutes(app: FastifyInstance) {
   app.get('/api/agenda', async (req) => {
     const user = requireUser(req);
     const q = period(req.query);
-    return { today: spToday(), items: await agendaBetween(db, user, q.from, q.to) };
+    return { today: spToday(), items: (await agendaBetween(db, user, q.from, q.to)).map((v) => out(req, user, v)) };
   });
 
   /** Contas no dia do vencimento e assinaturas no dia da cobrança. São as mesmas de Finanças, só mostradas aqui. */
@@ -218,19 +230,30 @@ export async function agendaRoutes(app: FastifyInstance) {
 
   app.post('/api/agenda', async (req, reply) => {
     const user = requireUser(req);
-    const v = normalize(base.parse(req.body), user);
+    // O assistente recebe erro em campo que não existe, em vez de criar um compromisso incompleto.
+    const v = normalize(req.apiKeyId ? base.strict().parse(await normFor(db, user, req.body, 'forId', 'eu')) : base.parse(req.body), user);
     await checkFor(user, v.forId);
+    if (req.apiKeyId) {
+      const day = await db.select().from(events).where(and(eq(events.coupleId, user.coupleId), eq(events.date, v.date), isNull(events.deletedAt), or(eq(events.private, false), eq(events.ownerId, user.id))));
+      const same = day.find((e) => sameText(e.title, v.title) && e.startTime === v.startTime && e.forId === v.forId && e.repeat === v.repeat && e.weekdays === v.weekdays);
+      if (same) {
+        const [d] = await agendaBetween(db, user, same.date, same.date).then((l) => l.filter((x) => x.id === same.id));
+        return { ...out(req, user, d ?? view(same, same.date)), jaExistia: true };
+      }
+    }
     const [e] = await db.insert(events).values({ ...v, coupleId: user.coupleId, ownerId: user.id }).returning();
     await log(req, user, 'event.created', e);
     changed(user);
-    return reply.code(201).send(view(e, e.date));
+    return reply.code(201).send(req.apiKeyId ? { ...out(req, user, view(e, e.date)), jaExistia: false } : view(e, e.date));
   });
 
   /** "day" é o dia que a pessoa abriu. Em compromisso que se repete, "scope" diz se muda só ele ou os próximos também. */
   app.patch<{ Params: { id: string } }>('/api/agenda/:id', async (req) => {
     const user = requireUser(req);
     const e = await load(user, req.params.id);
-    const b = patchOf(base).extend({ day: date.optional(), scope, version: z.number().int() }).parse(req.body);
+    const form = patchOf(base).extend({ day: date.optional(), scope, version: z.number().int() });
+    if (req.apiKeyId) askWhich(e, req.body, true);
+    const b = req.apiKeyId ? form.strict().parse(await normFor(db, user, req.body, 'forId')) : form.parse(req.body);
     const { day = e.date, scope: sc, version, ...fields } = b;
     const mark = await dayOf(e, day);
     if (fields.private !== undefined && fields.private !== e.private && e.ownerId !== user.id) throw forbidden('Só quem criou pode mudar quem vê.');
@@ -298,7 +321,7 @@ export async function agendaRoutes(app: FastifyInstance) {
     });
     await log(req, user, 'event.updated', u);
     changed(user);
-    return view(u, sameRule ? day : u.date);
+    return out(req, user, view(u, sameRule ? day : u.date));
   });
 
   app.delete<{ Params: { id: string } }>('/api/agenda/:id', async (req) => {
@@ -329,6 +352,7 @@ export async function agendaRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/agenda/:id/done', async (req) => {
     const user = requireUser(req);
     const e = await load(user, req.params.id);
+    if (req.apiKeyId) askWhich(e, req.body, false);
     const { day = e.date } = z.object({ day: date.optional() }).parse(req.body ?? {});
     const r = await markDone(db, user, e, day);
     if (!r.already) {

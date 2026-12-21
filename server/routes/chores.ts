@@ -6,6 +6,7 @@ import { requireUser, type SessionUser } from '../auth/sessions';
 import { actorOf } from '../auth/apiKeys';
 import { badRequest, conflict, forbidden, notFound } from '../errors';
 import { patchOf } from '../lib/items';
+import { comQuem, normFor, quem, sameText } from '../lib/assistantInput';
 import { logActivity } from '../lib/activity';
 import { desfazerMoedas, ganharMoedas, reagir } from '../lib/moedas';
 import { DATE_RE, addDays, dayDiff, spToday } from '../lib/time';
@@ -98,7 +99,13 @@ export async function choreRoutes(app: FastifyInstance) {
       .where(and(eq(chores.coupleId, user.coupleId), isNull(chores.deletedAt)))
       .orderBy(choreDone.choreId, desc(choreDone.date));
     const lastBy = new Map(last.map((r) => [r.chore_done.choreId, r.chore_done]));
-    return { items: rows.map((c) => ({ ...view(c), last: lastBy.has(c.id) ? { date: lastBy.get(c.id)!.date, ...doneView(lastBy.get(c.id)!) } : null })) };
+    return {
+      items: rows.map((c) => {
+        const l = lastBy.get(c.id);
+        const last = l ? { date: l.date, ...doneView(l) } : null;
+        return req.apiKeyId ? { ...view(c), owner: quem(user, c.assigneeId), last: comQuem(user, last) } : { ...view(c), last };
+      }),
+    };
   });
 
   /** O que cai em cada dia do período: o que já foi feito (sempre) e o que falta (pela regra atual). */
@@ -130,7 +137,8 @@ export async function choreRoutes(app: FastifyInstance) {
             kind: c.kind,
             assigneeId: c.assigneeId,
             deleted: !!c.deletedAt,
-            done: d ? doneView(d) : null,
+            done: d ? (req.apiKeyId ? comQuem(user, doneView(d)) : doneView(d)) : null,
+            ...(req.apiKeyId && { owner: quem(user, c.assigneeId) }),
           },
         ];
       });
@@ -161,21 +169,27 @@ export async function choreRoutes(app: FastifyInstance) {
 
   app.post('/api/chores', async (req, reply) => {
     const user = requireUser(req);
-    const b = base.parse(req.body);
+    const b = req.apiKeyId ? base.strict().parse(await normFor(db, user, req.body, 'assigneeId')) : base.parse(req.body);
     await checkAssignee(user, b.assigneeId);
+    if (req.apiKeyId) {
+      const all = await db.select().from(chores).where(and(eq(chores.coupleId, user.coupleId), isNull(chores.deletedAt)));
+      const same = all.find((c) => sameText(c.title, b.title) && c.kind === b.kind);
+      if (same) return { ...view(same), owner: quem(user, same.assigneeId), jaExistia: true };
+    }
     const [c] = await db
       .insert(chores)
       .values({ coupleId: user.coupleId, createdBy: user.id, title: b.title, emoji: b.emoji, kind: b.kind, weekdays: rule(b.kind, b.weekdays), assigneeId: b.assigneeId, since: spToday() })
       .returning();
     await logActivity(db, user.coupleId, actorOf(req), 'chore.created', 'chore', c.id, { name: c.title });
     changed(user);
-    return reply.code(201).send(view(c));
+    return reply.code(201).send(req.apiKeyId ? { ...view(c), owner: quem(user, c.assigneeId), jaExistia: false } : view(c));
   });
 
   app.patch<{ Params: { id: string } }>('/api/chores/:id', async (req) => {
     const user = requireUser(req);
     const c = await load(user, req.params.id);
-    const b = patchOf(base).extend({ paused: z.boolean().optional(), version: z.number().int() }).parse(req.body);
+    const form = patchOf(base).extend({ paused: z.boolean().optional(), version: z.number().int() });
+    const b = req.apiKeyId ? form.strict().parse(await normFor(db, user, req.body, 'assigneeId')) : form.parse(req.body);
     await checkAssignee(user, b.assigneeId);
     const kind = (b.kind ?? c.kind) as 'diaria' | 'semanal';
     // Virou semanal: precisa escolher os dias (senão herdaria "todos os dias" da diária).
@@ -201,7 +215,7 @@ export async function choreRoutes(app: FastifyInstance) {
     const action = b.paused === undefined || b.paused === !!c.pausedAt ? 'chore.updated' : b.paused ? 'chore.paused' : 'chore.resumed';
     await logActivity(db, user.coupleId, actorOf(req), action, 'chore', c.id, { name: u.title });
     changed(user);
-    return view(u);
+    return req.apiKeyId ? { ...view(u), owner: quem(user, u.assigneeId) } : view(u);
   });
 
   /** Apaga a tarefa das listas. O que já foi feito continua guardado. */
